@@ -6,6 +6,7 @@ using BepInEx.Configuration;
 using BepInEx.Bootstrap;
 using HarmonyLib;
 using PerfectRandom.Sulfur.Core;
+using PerfectRandom.Sulfur.Core.Stats;
 using PerfectRandom.Sulfur.Core.Units;
 using SulfurModConfig;
 using UnityEngine;
@@ -19,7 +20,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string PluginGuid = "local.sulfur.damagenumbers";
     public const string PluginName = "SULFUR Damage Numbers";
-    public const string PluginVersion = "1.2.0";
+    public const string PluginVersion = "1.3.0";
     private const string ModConfigGuid = "local.sulfur.modconfig";
     private const int MinimumFontSize = 8;
     private const int MaximumFontSize = 160;
@@ -27,6 +28,8 @@ public sealed class Plugin : BaseUnityPlugin
     private const float MaximumHitSpread = 3f;
     private const int PositionAttempts = 16;
 
+    private static readonly Color CriticalColor = new(1f, 0.86f, 0.38f);
+    private static readonly GUIContent CriticalMarker = new("!");
     private static readonly ConditionalWeakTable<Unit, DamageReceiptListener> DamageListeners = new();
     private static readonly List<DamageNumber> ActiveNumbers = new();
     private static Plugin? instance;
@@ -158,7 +161,7 @@ public sealed class Plugin : BaseUnityPlugin
                 }
 
                 var alpha = Mathf.Clamp01(1f - number.Age / activeLifetime);
-                DrawNumber(new Vector2(screenPosition.x, Screen.height - screenPosition.y), number.Text, number.Color, alpha);
+                DrawNumber(new Vector2(screenPosition.x, Screen.height - screenPosition.y), number, alpha);
             }
         }
         finally
@@ -167,16 +170,34 @@ public sealed class Plugin : BaseUnityPlugin
         }
     }
 
-    private void DrawNumber(Vector2 position, string text, Color color, float alpha)
+    private void DrawNumber(Vector2 position, DamageNumber number, float alpha)
     {
         var style = textStyle!;
-        var width = Mathf.Max(style.fontSize * 2f, text.Length * style.fontSize * 0.8f);
+        var width = Mathf.Max(style.fontSize * 2f, number.CharacterCount * style.fontSize * 0.8f);
         var rect = new Rect(position.x - width / 2f, position.y - style.fontSize, width, style.fontSize * 2f);
+        if (!number.ShowCriticalMarker)
+        {
+            DrawLabel(rect, number.Content, number.Color, alpha);
+            return;
+        }
 
+        var numberWidth = style.CalcSize(number.Content).x;
+        var markerWidth = style.CalcSize(CriticalMarker).x;
+        rect.x = position.x - (numberWidth + markerWidth) * 0.5f;
+        rect.width = numberWidth;
+        DrawLabel(rect, number.Content, number.Color, alpha);
+        rect.x += numberWidth;
+        rect.width = markerWidth;
+        DrawLabel(rect, CriticalMarker, CriticalColor, alpha);
+    }
+
+    private void DrawLabel(Rect rect, GUIContent content, Color color, float alpha)
+    {
+        var style = textStyle!;
         style.normal.textColor = new Color(0f, 0f, 0f, alpha * 0.9f);
-        GUI.Label(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), text, style);
+        GUI.Label(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), content, style);
         style.normal.textColor = new Color(color.r, color.g, color.b, alpha);
-        GUI.Label(rect, text, style);
+        GUI.Label(rect, content, style);
     }
 
     private void EnsureTextStyle()
@@ -217,17 +238,39 @@ public sealed class Plugin : BaseUnityPlugin
         }
 
         var hitPosition = collisionPoint ?? (unit.transform.position + Vector3.up * 1.25f);
-        var color = sourceData.isCritical ? new Color(1f, 0.86f, 0.38f) : Color.white;
+        var color = GetDamageColor(sourceData.damageType, sourceData.isCritical);
+        var showCriticalMarker = sourceData.isCritical && color != CriticalColor;
         var text = Mathf.Max(1, Mathf.RoundToInt(damage)).ToString();
-        var position = instance.FindDisplayPosition(hitPosition, text);
-        ActiveNumbers.Add(new DamageNumber(position, text, color));
+        var characterCount = text.Length + (showCriticalMarker ? 1 : 0);
+        var position = instance.FindDisplayPosition(hitPosition, characterCount);
+        ActiveNumbers.Add(new DamageNumber(position, text, color, showCriticalMarker, characterCount));
         if (ActiveNumbers.Count > 80)
         {
             ActiveNumbers.RemoveAt(0);
         }
     }
 
-    private Vector3 FindDisplayPosition(Vector3 hitPosition, string text)
+    private static Color GetDamageColor(DamageTypes damageType, bool isCritical) => damageType switch
+    {
+        DamageTypes.Critical => CriticalColor,
+        DamageTypes.Electric => new Color32(255, 255, 41, 255),
+        DamageTypes.Explosive => new Color32(255, 156, 66, 255),
+        DamageTypes.Fire => new Color32(255, 72, 64, 255),
+        DamageTypes.Frost => new Color32(172, 233, 255, 255),
+        DamageTypes.Holy => new Color32(255, 248, 208, 255),
+        DamageTypes.Physics => new Color32(216, 185, 154, 255),
+        DamageTypes.Poison => new Color32(120, 235, 75, 255),
+        DamageTypes.Punish => new Color32(255, 144, 195, 255),
+        DamageTypes.Shadow => new Color32(213, 164, 255, 255),
+        DamageTypes.Suffocate => new Color32(156, 174, 182, 255),
+        DamageTypes.Water => new Color32(76, 169, 255, 255),
+        DamageTypes.Sacrifice => new Color32(240, 92, 196, 255),
+        DamageTypes.Dark => new Color32(141, 122, 217, 255),
+        DamageTypes.Bleed => new Color32(223, 48, 102, 255),
+        _ => isCritical ? CriticalColor : Color.white
+    };
+
+    private Vector3 FindDisplayPosition(Vector3 hitPosition, int characterCount)
     {
         var camera = Camera.main;
         if (camera == null)
@@ -235,7 +278,7 @@ public sealed class Plugin : BaseUnityPlugin
             return hitPosition + UnityEngine.Random.insideUnitSphere * activeHitSpread;
         }
 
-        DamageNumber? leastOverlapping = null;
+        var leastOverlapping = hitPosition;
         var fewestOverlaps = int.MaxValue;
         for (var attempt = 0; attempt < PositionAttempts; attempt++)
         {
@@ -249,12 +292,12 @@ public sealed class Plugin : BaseUnityPlugin
             var candidate = hitPosition
                 + camera.transform.right * (direction.x * distance)
                 + camera.transform.up * (direction.y * distance);
-            var candidateRect = GetScreenRect(camera, candidate, text);
+            var candidateRect = GetScreenRect(camera, candidate, characterCount);
             var overlaps = 0;
             foreach (var active in ActiveNumbers)
             {
                 var activePosition = active.Position + Vector3.up * (active.Age * activeRiseSpeed);
-                if (candidateRect.Overlaps(GetScreenRect(camera, activePosition, active.Text)))
+                if (candidateRect.Overlaps(GetScreenRect(camera, activePosition, active.CharacterCount)))
                 {
                     overlaps++;
                 }
@@ -268,17 +311,17 @@ public sealed class Plugin : BaseUnityPlugin
             if (overlaps < fewestOverlaps)
             {
                 fewestOverlaps = overlaps;
-                leastOverlapping = new DamageNumber(candidate, string.Empty, Color.clear);
+                leastOverlapping = candidate;
             }
         }
 
-        return leastOverlapping?.Position ?? hitPosition;
+        return leastOverlapping;
     }
 
-    private Rect GetScreenRect(Camera camera, Vector3 worldPosition, string text)
+    private Rect GetScreenRect(Camera camera, Vector3 worldPosition, int characterCount)
     {
         var screenPosition = camera.WorldToScreenPoint(worldPosition);
-        var width = Mathf.Max(activeFontSize * 2f, text.Length * activeFontSize * 0.8f);
+        var width = Mathf.Max(activeFontSize * 2f, characterCount * activeFontSize * 0.8f);
         var height = activeFontSize * 2f;
         return new Rect(screenPosition.x - width / 2f,
             Screen.height - screenPosition.y - height / 2f,
@@ -305,15 +348,19 @@ public sealed class Plugin : BaseUnityPlugin
     private sealed class DamageNumber
     {
         internal readonly Vector3 Position;
-        internal readonly string Text;
+        internal readonly GUIContent Content;
         internal readonly Color Color;
+        internal readonly bool ShowCriticalMarker;
+        internal readonly int CharacterCount;
         internal float Age;
 
-        internal DamageNumber(Vector3 position, string text, Color color)
+        internal DamageNumber(Vector3 position, string text, Color color, bool showCriticalMarker, int characterCount)
         {
             Position = position;
-            Text = text;
+            Content = new GUIContent(text);
             Color = color;
+            ShowCriticalMarker = showCriticalMarker;
+            CharacterCount = characterCount;
         }
     }
 }
