@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterSulfur;
 
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.4")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.5")]
 [BepInProcess("Sulfur.exe")]
 [BepInDependency(ModConfigMenu.PluginGuid, "1.2.0")]
 [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]
@@ -44,6 +44,7 @@ public sealed class Plugin : BaseUnityPlugin
     private bool legacyPickup;
     private SulfurSaveState? pickupSave;
     private readonly EnemyHealth enemyHealth = new();
+    private readonly OxygenHud oxygenHud = new();
     private string? notice;
     private float noticeUntil;
     private GUIStyle? noticeStyle;
@@ -214,6 +215,7 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
         enemyHealth.Draw();
+        var oxygenBounds = oxygenHud.Draw();
         if (notice != null && Time.unscaledTime < noticeUntil)
         {
             noticeStyle ??= new GUIStyle(GUI.skin.box)
@@ -228,8 +230,12 @@ public sealed class Plugin : BaseUnityPlugin
             noticeContent.text = notice;
             var width = Mathf.Min(Screen.width * 0.9f, Mathf.Max(240f, noticeStyle.CalcSize(noticeContent).x + 8f));
             var height = noticeStyle.CalcHeight(noticeContent, width);
-            GUI.Box(new Rect((Screen.width - width) * 0.5f, Screen.height * 0.81f - height * 0.5f, width, height),
-                noticeContent, noticeStyle);
+            var top = Screen.height * 0.81f - height * 0.5f;
+            if (oxygenBounds is Rect bounds)
+            {
+                top = Mathf.Min(top, bounds.yMin - height - bounds.height * 0.18f);
+            }
+            GUI.Box(new Rect((Screen.width - width) * 0.5f, top, width, height), noticeContent, noticeStyle);
         }
     }
 
