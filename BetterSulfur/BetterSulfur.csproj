@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <SulfurGameDir Condition="'$(SulfurGameDir)' == ''">$(MSBuildProjectDirectory)/..</SulfurGameDir>
+    <SulfurManagedDir>$(SulfurGameDir)/Sulfur_Data/Managed</SulfurManagedDir>
+    <BepInExCoreDir Condition="'$(BepInExCoreDir)' == ''">$(SulfurGameDir)/BepInEx/core</BepInExCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SulfurModConfig/SulfurModConfig.csproj" Private="false" />
+    <ProjectReference Include="../SulfurDamageNumbers/SulfurDamageNumbers.csproj" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)/BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)/0Harmony.dll" Private="false" />
+    <Reference Include="PerfectRandom.Sulfur.Core" HintPath="$(SulfurManagedDir)/PerfectRandom.Sulfur.Core.dll" Private="false" />
+    <Reference Include="PerfectRandom.Sulfur.Gameplay" HintPath="$(SulfurManagedDir)/PerfectRandom.Sulfur.Gameplay.dll" Private="false" />
+    <Reference Include="I2AsmDef" HintPath="$(SulfurManagedDir)/I2AsmDef.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(SulfurManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="Unity.InputSystem" HintPath="$(SulfurManagedDir)/Unity.InputSystem.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(SulfurManagedDir)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(SulfurManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(SulfurManagedDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(SulfurManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(SulfurManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(SulfurManagedDir)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(SulfurManagedDir)/UnityEngine.UI.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+# The repository lives in a Steam installation. Track the mod source projects.
+/*
+!/.gitignore
+!/BetterSulfur/
+!/SulfurDamageNumbers/
+!/SulfurModConfig/
+
+# Local build, packaging, and installation files.
+bin/
+obj/
+dist/
+install-backup/
