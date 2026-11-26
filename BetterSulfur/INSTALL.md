@@ -48,7 +48,7 @@ SULFUR/
 ```text
 Loading [SULFUR Mod Config 1.2.0]
 Loading [SULFUR Damage Numbers 1.3.2]
-Loading [Better SULFUR Experience 1.1.3]
+Loading [Better SULFUR Experience 1.1.4]
 ```
 
 ## 4. 游戏内设置

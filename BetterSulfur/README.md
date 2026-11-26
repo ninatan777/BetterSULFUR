@@ -1,4 +1,4 @@
-# 更好的火湖体验 1.0.0 测试版
+# 更好的火湖体验 v0.12
 
 适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。发行包的三个 DLL 需一起升级。伤害数字沿用原插件的配置文件和当前字号。
 
@@ -11,6 +11,7 @@
 - 内置自动拾取初始关闭。启用热键后，在游戏中按设定键切换。已有「自动拾取.dll」加载时，内置功能需选 J 以外的键。
 - 「当前存档 → 难度」只在进入存档后的暂停菜单显示，保存即写入当前存档。
 - 在拉尔菲商店右键购买「仓库扩容」。每次花费 3000 金币，增加两行。将鼠标放在储藏箱网格上滚动查看扩展行。每个存档最多购买 100 次。
+- 打开任意可存取物品的箱子后，点击背包网格右上方的「一键存放」。背包物品从上到下依次入箱，同一行从左到右。找不到当前朝向的空位时会再试旋转 90°，两种朝向都放不下的物品留在原格。
 
 ## 构建
 
@@ -24,4 +25,4 @@ dotnet build .\BetterSulfur -c Release
 dotnet build .\BetterSulfur -c Release "-p:SulfurGameDir=X:\SteamLibrary\steamapps\common\SULFUR"
 ```
 
-这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。当前交付通过编译和游戏程序集补丁签名核对，进游戏后的交互和存档回读待验证。
+这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。验证情况见[开发清单](BACKLOG.md)。
