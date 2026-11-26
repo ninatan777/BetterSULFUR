@@ -4,32 +4,11 @@ BepInEx 5 插件，会在玩家对敌人造成有效伤害时，在命中点附�
 
 补丁按 SULFUR 1.0.7（Steam build 26756522、Unity 6000.3.22f1）的 `Unit.ReceiveDamage` 和 `onDamageRecieved` 签名编写。
 
-## 伤害类型与颜色
+## 飘字颜色与字号
 
-普通暴击沿用浅黄色数字。带类型色的伤害触发暴击时，数字保留原色，后面加一个浅黄色 `!`。一次命中如果产生多种伤害事件，每次事件各自着色。
+普通伤害为白色，使用配置中的基础字号。燃烧、毒、冰霜、爆炸等有独立配色的伤害使用基础字号的 85%。暴击使用 115%，普通暴击为浅黄色，有类型色的暴击保留原色并加浅黄色 `!`。同一次命中的多笔伤害分别显示。
 
-| 游戏类型 | 伤害 | 数字颜色 |
-| --- | --- | --- |
-| `Normal` | 普通 | 白色 |
-| `Critical` | 暴击类型 | 浅黄色 |
-| `Fire` | 火焰、燃烧 | 红色 `#FF4840` |
-| `Poison` | 毒 | 绿色 `#78EB4B` |
-| `Bleed` | 流血 | 玫红 `#DF3066` |
-| `Electric` | 电击 | 亮黄 `#FFFF29` |
-| `Explosive` | 爆炸 | 橙色 `#FF9C42` |
-| `Frost` | 冰霜 | 冰蓝 `#ACE9FF` |
-| `Holy` | 神圣 | 象牙色 `#FFF8D0` |
-| `Physics` | 物理碰撞 | 沙棕 `#D8B99A` |
-| `Punish` | 惩罚 | 粉色 `#FF90C3` |
-| `Shadow` | 暗影 | 淡紫 `#D5A4FF` |
-| `Dark` | 黑暗 | 蓝紫 `#8D7AD9` |
-| `Suffocate` | 窒息 | 灰蓝 `#9CAEB6` |
-| `Water` | 水 | 蓝色 `#4CA9FF` |
-| `Sacrifice` | 献祭 | 紫红 `#F05CC4` |
-
-表中列出本机 `PerfectRandom.Sulfur.Core.dll` 的 `DamageTypes` 枚举定义。`None`、`End` 和未知值使用普通伤害的后备颜色。`Critical` 枚举值和 `isCritical` 暴击标记各自独立，类型和标记都从同一次伤害事件取值。
-
-游戏会为不同类型的弹丸附加伤害分别调用 `ReceiveDamage`，状态的周期伤害也会通过该入口，并记录施加状态的单位。实际飘字仍取决于游戏能否把该次伤害归给玩家。已核实游戏的窒息路径和武器的献祭扣血路径以受伤或持枪单位自身为来源，常规情况下不会产生对敌人飘字。
+字号倍率固定，配置菜单中的「数字大小」调整基础字号。完整配色表和版本记录见 [v0.11 伤害数字开发记录](V0.11-RECORD.md)。
 
 ## 构建
 
@@ -55,7 +34,7 @@ Copy-Item -LiteralPath './bin/Release/netstandard2.1/SulfurDamageNumbers.dll' -D
 
 ## 验证与设置
 
-从 Steam 启动后，在 `BepInEx/LogOutput.log` 确认出现 `Watching enemy damage events for floating damage numbers`。进战斗后可分别对敌人造成普通伤害、燃烧持续伤害、毒持续伤害和暴击，检查数字的颜色和暴击标记。
+从 Steam 启动后，在 `BepInEx/LogOutput.log` 确认出现 `Watching enemy damage events for floating damage numbers`。进战斗后可检查普通伤害、冰霜附伤和暴击的颜色与字号。基础字号为 26 时，三者分别为 26、22 和 30。
 
 安装同级项目的 `SulfurModConfig.dll` 后，从主菜单进入「选项 → Mod 配置 → 伤害数字」，可调整数字大小、显示时长、上浮速度和命中散开距离。每次命中会在命中点周围随机选择一个位置，并优先避开屏幕上已有的伤害数字。散开距离在 0.1–3 世界单位之间，表示离命中点的最大偏移，默认值为 0.7。数字大小可在 8–160 间调节，默认值为 26。点击「保存并应用」后，本次进程中的后续命中使用新参数。也可在游戏关闭时直接编辑 `BepInEx/config/local.sulfur.damagenumbers.cfg`，下次启动会读取文件。
 

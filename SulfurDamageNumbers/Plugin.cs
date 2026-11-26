@@ -20,13 +20,16 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string PluginGuid = "local.sulfur.damagenumbers";
     public const string PluginName = "SULFUR Damage Numbers";
-    public const string PluginVersion = "1.3.0";
+    public const string PluginVersion = "1.3.2";
     private const string ModConfigGuid = "local.sulfur.modconfig";
     private const int MinimumFontSize = 8;
     private const int MaximumFontSize = 160;
     private const float MinimumHitSpread = 0.1f;
     private const float MaximumHitSpread = 3f;
     private const int PositionAttempts = 16;
+    private const int NormalSizePercent = 100;
+    private const int TypedDamageSizePercent = 85;
+    private const int CriticalSizePercent = 115;
 
     private static readonly Color CriticalColor = new(1f, 0.86f, 0.38f);
     private static readonly GUIContent CriticalMarker = new("!");
@@ -47,7 +50,6 @@ public sealed class Plugin : BaseUnityPlugin
     private float activeHitSpread;
     private Harmony? harmony;
     private GUIStyle? textStyle;
-    private int textStyleSize;
 
     private void Awake()
     {
@@ -173,8 +175,9 @@ public sealed class Plugin : BaseUnityPlugin
     private void DrawNumber(Vector2 position, DamageNumber number, float alpha)
     {
         var style = textStyle!;
-        var width = Mathf.Max(style.fontSize * 2f, number.CharacterCount * style.fontSize * 0.8f);
-        var rect = new Rect(position.x - width / 2f, position.y - style.fontSize, width, style.fontSize * 2f);
+        var size = GetFontSize(number.SizePercent);
+        style.fontSize = size;
+        var rect = GetLabelRect(position, number.CharacterCount, size);
         if (!number.ShowCriticalMarker)
         {
             DrawLabel(rect, number.Content, number.Color, alpha);
@@ -202,16 +205,9 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void EnsureTextStyle()
     {
-        if (textStyle != null && textStyleSize == activeFontSize)
-        {
-            return;
-        }
-
-        textStyleSize = activeFontSize;
-        textStyle = new GUIStyle(GUI.skin.label)
+        textStyle ??= new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
-            fontSize = textStyleSize,
             fontStyle = UnityEngine.FontStyle.Bold,
             wordWrap = false,
             richText = false
@@ -238,39 +234,48 @@ public sealed class Plugin : BaseUnityPlugin
         }
 
         var hitPosition = collisionPoint ?? (unit.transform.position + Vector3.up * 1.25f);
-        var color = GetDamageColor(sourceData.damageType, sourceData.isCritical);
-        var showCriticalMarker = sourceData.isCritical && color != CriticalColor;
+        var (color, sizePercent, showCriticalMarker) = GetDamageAppearance(sourceData.damageType, sourceData.isCritical);
         var text = Mathf.Max(1, Mathf.RoundToInt(damage)).ToString();
         var characterCount = text.Length + (showCriticalMarker ? 1 : 0);
-        var position = instance.FindDisplayPosition(hitPosition, characterCount);
-        ActiveNumbers.Add(new DamageNumber(position, text, color, showCriticalMarker, characterCount));
+        var position = instance.FindDisplayPosition(hitPosition, characterCount, sizePercent);
+        ActiveNumbers.Add(new DamageNumber(position, text, color, sizePercent, showCriticalMarker));
         if (ActiveNumbers.Count > 80)
         {
             ActiveNumbers.RemoveAt(0);
         }
     }
 
-    private static Color GetDamageColor(DamageTypes damageType, bool isCritical) => damageType switch
+    private static (Color Color, int SizePercent, bool ShowCriticalMarker) GetDamageAppearance(DamageTypes damageType, bool isCritical)
     {
-        DamageTypes.Critical => CriticalColor,
-        DamageTypes.Electric => new Color32(255, 255, 41, 255),
-        DamageTypes.Explosive => new Color32(255, 156, 66, 255),
-        DamageTypes.Fire => new Color32(255, 72, 64, 255),
-        DamageTypes.Frost => new Color32(172, 233, 255, 255),
-        DamageTypes.Holy => new Color32(255, 248, 208, 255),
-        DamageTypes.Physics => new Color32(216, 185, 154, 255),
-        DamageTypes.Poison => new Color32(120, 235, 75, 255),
-        DamageTypes.Punish => new Color32(255, 144, 195, 255),
-        DamageTypes.Shadow => new Color32(213, 164, 255, 255),
-        DamageTypes.Suffocate => new Color32(156, 174, 182, 255),
-        DamageTypes.Water => new Color32(76, 169, 255, 255),
-        DamageTypes.Sacrifice => new Color32(240, 92, 196, 255),
-        DamageTypes.Dark => new Color32(141, 122, 217, 255),
-        DamageTypes.Bleed => new Color32(223, 48, 102, 255),
-        _ => isCritical ? CriticalColor : Color.white
-    };
+        Color typeColor = damageType switch
+        {
+            DamageTypes.Electric => new Color32(255, 255, 41, 255),
+            DamageTypes.Explosive => new Color32(255, 156, 66, 255),
+            DamageTypes.Fire => new Color32(255, 72, 64, 255),
+            DamageTypes.Frost => new Color32(172, 233, 255, 255),
+            DamageTypes.Holy => new Color32(255, 248, 208, 255),
+            DamageTypes.Physics => new Color32(216, 185, 154, 255),
+            DamageTypes.Poison => new Color32(120, 235, 75, 255),
+            DamageTypes.Punish => new Color32(255, 144, 195, 255),
+            DamageTypes.Shadow => new Color32(213, 164, 255, 255),
+            DamageTypes.Suffocate => new Color32(156, 174, 182, 255),
+            DamageTypes.Water => new Color32(76, 169, 255, 255),
+            DamageTypes.Sacrifice => new Color32(240, 92, 196, 255),
+            DamageTypes.Dark => new Color32(141, 122, 217, 255),
+            DamageTypes.Bleed => new Color32(223, 48, 102, 255),
+            _ => Color.white
+        };
+        var hasTypeColor = typeColor != Color.white;
 
-    private Vector3 FindDisplayPosition(Vector3 hitPosition, int characterCount)
+        if (isCritical || damageType == DamageTypes.Critical)
+        {
+            return (hasTypeColor ? typeColor : CriticalColor, CriticalSizePercent, hasTypeColor);
+        }
+
+        return (typeColor, hasTypeColor ? TypedDamageSizePercent : NormalSizePercent, false);
+    }
+
+    private Vector3 FindDisplayPosition(Vector3 hitPosition, int characterCount, int sizePercent)
     {
         var camera = Camera.main;
         if (camera == null)
@@ -278,6 +283,7 @@ public sealed class Plugin : BaseUnityPlugin
             return hitPosition + UnityEngine.Random.insideUnitSphere * activeHitSpread;
         }
 
+        var size = GetFontSize(sizePercent);
         var leastOverlapping = hitPosition;
         var fewestOverlaps = int.MaxValue;
         for (var attempt = 0; attempt < PositionAttempts; attempt++)
@@ -292,12 +298,12 @@ public sealed class Plugin : BaseUnityPlugin
             var candidate = hitPosition
                 + camera.transform.right * (direction.x * distance)
                 + camera.transform.up * (direction.y * distance);
-            var candidateRect = GetScreenRect(camera, candidate, characterCount);
+            var candidateRect = GetScreenRect(camera, candidate, characterCount, size);
             var overlaps = 0;
             foreach (var active in ActiveNumbers)
             {
                 var activePosition = active.Position + Vector3.up * (active.Age * activeRiseSpeed);
-                if (candidateRect.Overlaps(GetScreenRect(camera, activePosition, active.CharacterCount)))
+                if (candidateRect.Overlaps(GetScreenRect(camera, activePosition, active.CharacterCount, GetFontSize(active.SizePercent))))
                 {
                     overlaps++;
                 }
@@ -318,15 +324,19 @@ public sealed class Plugin : BaseUnityPlugin
         return leastOverlapping;
     }
 
-    private Rect GetScreenRect(Camera camera, Vector3 worldPosition, int characterCount)
+    private int GetFontSize(int sizePercent) => Mathf.RoundToInt(activeFontSize * sizePercent / 100f);
+
+    private static Rect GetScreenRect(Camera camera, Vector3 worldPosition, int characterCount, int size)
     {
         var screenPosition = camera.WorldToScreenPoint(worldPosition);
-        var width = Mathf.Max(activeFontSize * 2f, characterCount * activeFontSize * 0.8f);
-        var height = activeFontSize * 2f;
-        return new Rect(screenPosition.x - width / 2f,
-            Screen.height - screenPosition.y - height / 2f,
-            width,
-            height);
+        var position = new Vector2(screenPosition.x, Screen.height - screenPosition.y);
+        return GetLabelRect(position, characterCount, size);
+    }
+
+    private static Rect GetLabelRect(Vector2 position, int characterCount, int size)
+    {
+        var width = Mathf.Max(size * 2f, characterCount * size * 0.8f);
+        return new Rect(position.x - width / 2f, position.y - size, width, size * 2f);
     }
 
     private sealed class DamageReceiptListener
@@ -350,17 +360,18 @@ public sealed class Plugin : BaseUnityPlugin
         internal readonly Vector3 Position;
         internal readonly GUIContent Content;
         internal readonly Color Color;
+        internal readonly int SizePercent;
         internal readonly bool ShowCriticalMarker;
-        internal readonly int CharacterCount;
+        internal int CharacterCount => Content.text.Length + (ShowCriticalMarker ? 1 : 0);
         internal float Age;
 
-        internal DamageNumber(Vector3 position, string text, Color color, bool showCriticalMarker, int characterCount)
+        internal DamageNumber(Vector3 position, string text, Color color, int sizePercent, bool showCriticalMarker)
         {
             Position = position;
             Content = new GUIContent(text);
             Color = color;
+            SizePercent = sizePercent;
             ShowCriticalMarker = showCriticalMarker;
-            CharacterCount = characterCount;
         }
     }
 }
