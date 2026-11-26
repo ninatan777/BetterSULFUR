@@ -1,6 +1,7 @@
 # The repository lives in a Steam installation. Track the mod source projects.
 /*
 !/.gitignore
+!/AGENTS.md
 !/README.md
 !/BetterSulfur/
 !/SulfurDamageNumbers/
