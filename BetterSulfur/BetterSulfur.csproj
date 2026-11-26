@@ -15,6 +15,7 @@
     <Reference Include="PerfectRandom.Sulfur.Core" HintPath="$(SulfurManagedDir)/PerfectRandom.Sulfur.Core.dll" Private="false" />
     <Reference Include="PerfectRandom.Sulfur.Gameplay" HintPath="$(SulfurManagedDir)/PerfectRandom.Sulfur.Gameplay.dll" Private="false" />
     <Reference Include="I2AsmDef" HintPath="$(SulfurManagedDir)/I2AsmDef.dll" Private="false" />
+    <Reference Include="ParadoxNotion" HintPath="$(SulfurManagedDir)/ParadoxNotion.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(SulfurManagedDir)/Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="Unity.InputSystem" HintPath="$(SulfurManagedDir)/Unity.InputSystem.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(SulfurManagedDir)/UnityEngine.dll" Private="false" />
