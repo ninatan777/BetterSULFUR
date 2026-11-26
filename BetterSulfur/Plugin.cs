@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterSulfur;
 
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.5")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.7")]
 [BepInProcess("Sulfur.exe")]
 [BepInDependency(ModConfigMenu.PluginGuid, "1.2.0")]
 [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]

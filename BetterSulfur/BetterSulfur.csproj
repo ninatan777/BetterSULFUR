@@ -8,6 +8,9 @@
     <BepInExCoreDir Condition="'$(BepInExCoreDir)' == ''">$(SulfurGameDir)/BepInEx/core</BepInExCoreDir>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="images/*.png" LogicalName="BetterSulfur.StorageTabs.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../SulfurModConfig/SulfurModConfig.csproj" Private="false" />
     <ProjectReference Include="../SulfurDamageNumbers/SulfurDamageNumbers.csproj" Private="false" />
     <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)/BepInEx.dll" Private="false" />
@@ -21,6 +24,7 @@
     <Reference Include="UnityEngine" HintPath="$(SulfurManagedDir)/UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(SulfurManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(SulfurManagedDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(SulfurManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(SulfurManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(SulfurManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(SulfurManagedDir)/UnityEngine.UIModule.dll" Private="false" />

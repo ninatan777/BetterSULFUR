@@ -1,4 +1,4 @@
-# 更好的火湖体验 v0.15
+# 更好的火湖体验 v0.16
 
 适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。首次安装需要三个插件。已有 v0.13 的本机安装可以单独更新 `BetterSulfur.dll`。伤害数字沿用原插件的配置文件和当前字号。
 
@@ -14,6 +14,7 @@
 - 在拉尔菲商店右键购买「仓库扩容」。每次花费 3000 金币，增加两行。将鼠标放在储藏箱网格上滚动查看扩展行。每个存档最多购买 100 次。
 - 打开任意可存取物品的箱子后，点击背包网格右上方的「一键存放」。背包物品从上到下依次入箱，同一行从左到右。找不到当前朝向的空位时会再试旋转 90°，两种朝向都放不下的物品留在原格。
 - 潜入水下时，屏幕底部中央显示氧气槽，槽的正上方显示剩余秒数，精确到一位小数。蓝色填充从右向左缩短并逐渐转红，耗尽后显示 `0.0` 和居中的红色感叹号。浮出水面后氧气槽消失。
+- 回到教堂基地后，第一次按 `Tab` 打开背包时右侧显示任务。在基地停留期间，重新打开背包会恢复上次选中的标签。点击背包与右侧面板之间的容器图标，可远程拖拽或右键存取物品。顶部占位图标用于返回任务，鼠标悬停可查看标签名称，标签过多时可滚动。用同一个库存的实体容器共用一个标签。切换标签或关闭背包时会保存容器和背包。NPC 商店等服务以及基地外使用原版界面。
 
 ## 构建
 
@@ -27,4 +28,4 @@ dotnet build .\BetterSulfur -c Release
 dotnet build .\BetterSulfur -c Release "-p:SulfurGameDir=X:\SteamLibrary\steamapps\common\SULFUR"
 ```
 
-这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。验证情况见[开发清单](BACKLOG.md)。
+这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器和任务页图标已嵌入 `BetterSulfur.dll`。v0.16 使用的 BetterSulfur 插件版本为 `1.1.7`，验证情况见[开发清单](BACKLOG.md)。
