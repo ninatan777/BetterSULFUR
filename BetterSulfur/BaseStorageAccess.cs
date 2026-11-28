@@ -35,7 +35,7 @@ internal static class BaseStorageAccess
             && ui.CurrentServiceStation == remote;
     }
 
-    private static Dictionary<string, PlayerStash> AvailableStashes(InventoryUI ui)
+    internal static Dictionary<string, PlayerStash> AvailableStashes(InventoryUI ui)
     {
         var available = new Dictionary<string, PlayerStash>();
         foreach (var stash in Object.FindObjectsByType<PlayerStash>(FindObjectsSortMode.None))

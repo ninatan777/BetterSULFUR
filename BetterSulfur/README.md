@@ -1,4 +1,4 @@
-# 更好的火湖体验 v0.17
+# 更好的火湖体验 v0.18
 
 适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。首次安装需要三个插件。已有 v0.13 的本机安装可以单独更新 `BetterSulfur.dll`。伤害数字沿用原插件的配置文件和当前字号。
 
@@ -8,6 +8,7 @@
 - 伤害数字支持开关、8–160 的字号、显示时长、上浮速度和命中位置散布。敌人血量显示当前值、最大值和血条。
 - 维修套件用掉一部分时会在说明里显示剩余维修值。拉尔菲的快速维修先给已装备物品报价，再等待确认支付。
 - 和友好 NPC 对话时可以按 `Esc` 直接退出，包括初始选项、剧情对白和快速维修报价。再次交谈时，选过的剧情选项仍以浅色显示。Boss 和敌对 NPC 的对话按原流程推进。
+- 在教堂基地与 NPC 对话，选择「你有任务给我吗？」后，会从当前已解锁、属于玩家的基地容器中凑齐所需道具，按准确数量放入交付区。仍需玩家点击原版提交按钮才会完成任务。仓库数量不足或交付区空间不足时不提取；不会取用背包和已装备物品。取消时，留在交付区的自动提取道具回到原容器，保留原位置和朝向；玩家手动拿回背包的道具留在背包中。可在「Mod 配置 → 任务道具」关闭自动提取。
 - 销毁物品默认用 Alt 加鼠标左键，适用于可出售且可丢弃的背包物品。组合键和鼠标按键可在设置页调整。
 - 内置自动拾取初始关闭。启用热键后，在游戏中按设定键切换。已有「自动拾取.dll」加载时，内置功能需选 J 以外的键。
 - 「当前存档 → 难度」只在进入存档后的暂停菜单显示，保存即写入当前存档。
@@ -29,4 +30,4 @@ dotnet build .\BetterSulfur -c Release
 dotnet build .\BetterSulfur -c Release "-p:SulfurGameDir=X:\SteamLibrary\steamapps\common\SULFUR"
 ```
 
-这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。BetterSulfur 插件版本为 `1.1.9`，包含 v0.161 的探索地图容器优化和 v0.17 的转移点高亮。验证情况见[开发清单](BACKLOG.md)。
+这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。v0.18 使用的 BetterSulfur 插件版本为 `1.1.9`，验证情况见[开发清单](BACKLOG.md)和 [v0.18 开发记录](V0.18-RECORD.md)。
