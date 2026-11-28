@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterSulfur;
 
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.7")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.8")]
 [BepInProcess("Sulfur.exe")]
 [BepInDependency(ModConfigMenu.PluginGuid, "1.2.0")]
 [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]
@@ -41,10 +41,13 @@ public sealed class Plugin : BaseUnityPlugin
     internal ConfigEntry<bool> SellExpansion = null!;
     internal ConfigEntry<Key> PickupKey = null!;
     private ConfigEntry<MouseShortcut> destroyShortcut = null!;
+    private ConfigEntry<bool> transitionMarkersEnabled = null!;
+    private ConfigEntry<Key> transitionMarkerKey = null!;
     private bool legacyPickup;
     private SulfurSaveState? pickupSave;
     private readonly EnemyHealth enemyHealth = new();
     private readonly OxygenHud oxygenHud = new();
+    private readonly TransitionMarkers transitionMarkers = new();
     private string? notice;
     private float noticeUntil;
     private GUIStyle? noticeStyle;
@@ -64,6 +67,8 @@ public sealed class Plugin : BaseUnityPlugin
         PickUpOwnDrops = Config.Bind("Auto Pickup", "Pick Up Own Drops", false);
         SellExpansion = Enabled("Stash Expansion");
         PickupKey = Config.Bind("Auto Pickup", "Toggle Key", Key.J);
+        transitionMarkersEnabled = Enabled("Transition Markers");
+        transitionMarkerKey = Config.Bind("Transition Markers", "Show Key", Key.P);
         var previousModifier = Config.Bind("Destroy Items", "Modifier", DestroyModifier.Alt).Value;
         var previousButton = Config.Bind("Destroy Items", "Mouse Button", PointerEventData.InputButton.Left).Value;
         var inheritedModifier = previousModifier switch
@@ -86,6 +91,9 @@ public sealed class Plugin : BaseUnityPlugin
             OpenDifficulty, (0, L("Very Easy", "极易")), (1, L("Easy", "简单")), (2, L("Medium", "中等")),
             (3, L("Hard", "困难")), (4, L("Hardcore", "硬核"))));
         AddGroup("stash", L("Stash Expansion", "仓库扩容"), Toggle(SellExpansion, "Offer stash expansion", "出售仓库扩容"));
+        AddGroup("transitions", L("Transition Markers", "关卡转移点高亮"),
+            Toggle(transitionMarkersEnabled, "Show transition markers", "启用转移点标记"),
+            ModConfigOption.KeyboardBinding(transitionMarkerKey, L("Show Markers Key", "显示标记按键")));
 
         harmony = new Harmony(Guid);
         try
@@ -186,6 +194,11 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
+        var key = transitionMarkerKey.Value;
+        var showMarkers = transitionMarkersEnabled.Value && key != Key.None
+            && Keyboard.current?[key]?.wasPressedThisFrame == true;
+        transitionMarkers.Update(Game, transitionMarkersEnabled.Value, showMarkers);
+
         if (!ReferenceEquals(pickupSave, SulfurSaveState.active))
         {
             pickupSave = SulfurSaveState.active;
@@ -214,6 +227,7 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
         enemyHealth.Draw(HealthBars.Value);
+        transitionMarkers.Draw(Game);
         var oxygenBounds = oxygenHud.Draw();
         if (notice != null && Time.unscaledTime < noticeUntil)
         {
@@ -245,6 +259,7 @@ public sealed class Plugin : BaseUnityPlugin
             group.Dispose();
         }
         harmony?.UnpatchSelf();
+        transitionMarkers.Dispose();
     }
 
     [HarmonyPatch(typeof(InventoryItem), nameof(InventoryItem.OnPointerClick))]
