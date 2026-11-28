@@ -74,12 +74,12 @@ internal sealed class EnemyHealth
     private readonly List<(Vector2 Position, float Current, float Max)> visible = new();
     private GUIStyle? label;
 
-    internal void Update(bool enabled)
+    private void CollectVisible(bool enabled)
     {
         visible.Clear();
         var game = Plugin.Game;
         if (!enabled || game == null || game.gameState != GameState.Running || game.PlayerUnit == null
-            || game.IsPlayerAtChurch || game.InSafeZone)
+            || game.IsPlayerAtChurch || game.InSafeZone || EnemyHealthVisibility.IsLuciaDarknessActive())
         {
             return;
         }
@@ -89,6 +89,7 @@ internal sealed class EnemyHealth
             return;
         }
         var eye = camera.transform.position;
+        var occluders = game.geometryOnlyLayer.value | game.enemyOcclusionLayers.value;
         foreach (var npc in game.aliveNpcs)
         {
             if (npc == null || !npc.isActiveAndEnabled || npc.Stats == null || npc.unitSO == null
@@ -100,9 +101,14 @@ internal sealed class EnemyHealth
             var head = npc.TopOfUnit();
             var top = head + Vector3.up * 0.17f;
             var screen = camera.WorldToScreenPoint(top);
-            if ((top - eye).sqrMagnitude > 35f * 35f || screen.z <= 0f || screen.x < 0 || screen.x > Screen.width
-                || screen.y < 0 || screen.y > Screen.height
-                || Physics.Linecast(eye, head, game.geometryOnlyLayer, QueryTriggerInteraction.Ignore))
+            if ((top - eye).sqrMagnitude > 35f * 35f || !IsOnScreen(camera, screen)
+                || EnemyHealthVisibility.IsConcealed(npc))
+            {
+                continue;
+            }
+            var center = npc.center != null ? npc.center.position : npc.transform.position;
+            var upperBody = Vector3.Lerp(head, center, 0.15f);
+            if (!CanSeePoint(camera, eye, upperBody, occluders) && !CanSeePoint(camera, eye, center, occluders))
             {
                 continue;
             }
@@ -115,8 +121,17 @@ internal sealed class EnemyHealth
         }
     }
 
-    internal void Draw()
+    private static bool IsOnScreen(Camera camera, Vector3 screenPoint) =>
+        screenPoint.z >= camera.nearClipPlane && screenPoint.z <= camera.farClipPlane
+        && camera.pixelRect.Contains(new Vector2(screenPoint.x, screenPoint.y));
+
+    private static bool CanSeePoint(Camera camera, Vector3 eye, Vector3 target, int occluders) =>
+        IsOnScreen(camera, camera.WorldToScreenPoint(target))
+        && !Physics.Linecast(eye, target, occluders, QueryTriggerInteraction.Ignore);
+
+    internal void Draw(bool enabled)
     {
+        CollectVisible(enabled);
         if (visible.Count == 0)
         {
             return;

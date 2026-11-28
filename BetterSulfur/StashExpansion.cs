@@ -20,17 +20,19 @@ internal static class StashExpansion
     private const int Price = 3000;
     private const int RowsPerPurchase = 2;
     private const int MaxPurchases = 100;
-    private const string SaveKey = "local.sulfur.betterexperience.stash-purchases=";
+    private const string SaveKey = "local.sulfur.betterexperience.stash-purchases";
     private const string DownwardLayout = "local.sulfur.betterexperience.stash-grows-downward";
-    private const string MainStash = "Stash";
     private const string OfferMarker = "local.sulfur.betterexperience.stash-offer";
-    private static ItemDefinition? offer;
+    private static readonly Dictionary<string, ItemDefinition> Offers = new();
+    private static readonly Dictionary<ItemDefinition, string> OfferTargets = new();
     private static readonly ConditionalWeakTable<ItemGrid, StashViewport> Viewports = new();
     private static readonly ConditionalWeakTable<ItemGrid, BaseSize> BaseSizes = new();
     private static readonly AccessTools.FieldRef<ItemGrid, Vector2Int> GridSize =
         AccessTools.FieldRefAccess<ItemGrid, Vector2Int>("<gridSize>k__BackingField");
     private static readonly Action<ItemGrid> AcquireVisuals = AccessTools.MethodDelegate<Action<ItemGrid>>(
         AccessTools.DeclaredMethod(typeof(ItemGrid), "AcquireVisuals"));
+    private static readonly Action<ServiceStation> PositionServiceGrid = AccessTools.MethodDelegate<Action<ServiceStation>>(
+        AccessTools.DeclaredMethod(typeof(ServiceStation), "PositionUI"));
 
     private sealed class BaseSize
     {
@@ -38,21 +40,21 @@ internal static class StashExpansion
         internal BaseSize(int rows) => Rows = rows;
     }
 
-    private static string Name => Plugin.Text("Stash Expansion", "仓库扩容");
-    private static string Description => Plugin.Text("Better SULFUR mod item. Purchase adds two rows to your stash.",
-        "《更好的火湖体验》扩容物品。购买后，储藏箱立即增加两行。");
+    private static string PurchaseKey(string id) => id.Length == 0 ? SaveKey + "=" : SaveKey + ":" + id + "=";
+    private static string StashKey(string id) => id.Length == 0 ? "Stash" : "Stash_" + id;
     private static string RemainingText(int remaining) =>
         Plugin.Text($"Purchases remaining: {remaining}", $"剩余购买次数：{remaining}");
 
-    private static int ReadPurchases(SulfurSaveState? save)
+    private static int ReadPurchases(SulfurSaveState? save, string id)
     {
         if (save == null)
         {
             return 0;
         }
+        var key = PurchaseKey(id);
         foreach (var value in save.CHECKPOINTS.Values)
         {
-            if (value.StartsWith(SaveKey, StringComparison.Ordinal) && int.TryParse(value.Substring(SaveKey.Length), out var count))
+            if (value.StartsWith(key, StringComparison.Ordinal) && int.TryParse(value.Substring(key.Length), out var count))
             {
                 return Mathf.Clamp(count, 0, MaxPurchases);
             }
@@ -60,18 +62,19 @@ internal static class StashExpansion
         return 0;
     }
 
-    private static bool IsOffer(InventoryItem item) => offer != null && item.itemDefinition == offer;
+    private static bool IsOffer(InventoryItem item) => item.itemDefinition != null && OfferTargets.ContainsKey(item.itemDefinition);
 
-    private static void Purchase(InventoryItem item)
+    private static void Purchase(InventoryItem item, string id)
     {
         var save = SulfurSaveState.active;
         var ui = Plugin.UI?.InventoryUI;
         if (!Plugin.Instance.SellExpansion.Value || save == null || save.slotIndex <= 0 || ui == null
-            || !RalphServices.IsRalph(ui.CurrentShopKeeper) || item.OwnedByPlayer)
+            || !RalphServices.IsRalph(ui.CurrentShopKeeper) || item.OwnedByPlayer
+            || item.ContainingGrid != ui.CurrentShopKeeper.Shop.Grid)
         {
             return;
         }
-        var count = ReadPurchases(save);
+        var count = ReadPurchases(save, id);
         if (count >= MaxPurchases)
         {
             RemoveSoldOutOffer(item);
@@ -84,28 +87,30 @@ internal static class StashExpansion
             return;
         }
 
-        var stash = ui.GetStashItemGrid("");
+        var stash = ui.GetStashItemGrid(id);
         if (stash != null && !BaseSizes.TryGetValue(stash, out _))
         {
-            Plugin.Instance.Notify(Plugin.Text("Unable to find the main stash", "无法识别主储藏箱"));
+            Plugin.Instance.Notify(Plugin.Text("Unable to identify this container", "无法识别这个容器"));
             return;
         }
-        var hadSavedStash = save.STASH.TryGetValue(MainStash, out var savedStash);
+        var stashKey = StashKey(id);
+        var hadSavedStash = save.STASH.TryGetValue(stashKey, out var savedStash);
         var expandedStash = stash != null
             ? new SerializableList<InventoryData> { list = stash.GetSerializedContents() }
             : savedStash;
         if (expandedStash != null)
         {
             ShiftSavedRows(expandedStash.list, RowsPerPurchase);
-            save.STASH[MainStash] = expandedStash;
+            save.STASH[stashKey] = expandedStash;
         }
         var stashCoins = RalphServices.Charge(Price, item);
         var purchaseCount = count + 1;
-        var purchaseMarker = SaveKey + purchaseCount;
-        var previous = save.CHECKPOINTS.Values.Where(value => value.StartsWith(SaveKey, StringComparison.Ordinal)).ToArray();
-        save.CHECKPOINTS.Values.RemoveAll(value => value.StartsWith(SaveKey, StringComparison.Ordinal));
+        var key = PurchaseKey(id);
+        var purchaseMarker = key + purchaseCount;
+        var previous = save.CHECKPOINTS.Values.Where(value => value.StartsWith(key, StringComparison.Ordinal)).ToArray();
+        save.CHECKPOINTS.Values.RemoveAll(value => value.StartsWith(key, StringComparison.Ordinal));
         save.CHECKPOINTS.Add(purchaseMarker);
-        var addedLayoutMarker = save.CHECKPOINTS.Add(DownwardLayout);
+        var addedLayoutMarker = id.Length == 0 && save.CHECKPOINTS.Add(DownwardLayout);
         try
         {
             RalphServices.SaveInventoryAndCoins();
@@ -124,11 +129,11 @@ internal static class StashExpansion
             }
             if (hadSavedStash)
             {
-                save.STASH[MainStash] = savedStash;
+                save.STASH[stashKey] = savedStash;
             }
             else
             {
-                save.STASH.Remove(MainStash);
+                save.STASH.Remove(stashKey);
             }
             RalphServices.Refund(Price, stashCoins, item);
             RalphServices.ReportFailedTransaction(error);
@@ -148,7 +153,8 @@ internal static class StashExpansion
             OfferDescription.RefreshRemaining(ui.itemDescription, remaining);
         }
         StaticInstance<SoundBankUI>.Instance.PlayClip(UISounds.UI_Transaction);
-        Plugin.Instance.Notify(Plugin.Text("Stash expanded by two rows", "储藏箱已增加两行") + "\n" + RemainingText(remaining));
+        Plugin.Instance.Notify(item.itemDefinition.displayName + "\n"
+            + Plugin.Text("Added two rows", "已增加两行") + "\n" + RemainingText(remaining));
     }
 
     private static void RemoveSoldOutOffer(InventoryItem item)
@@ -231,17 +237,18 @@ internal static class StashExpansion
     {
         private static void Prefix(string stashIdentifier)
         {
-            if (stashIdentifier != "" || Plugin.UI?.InventoryUI.GetStashItemGrid(stashIdentifier) is not ItemGrid grid)
+            if (!StorageTabBar.Entries.Any(entry => entry.Id == stashIdentifier)
+                || Plugin.UI?.InventoryUI.GetStashItemGrid(stashIdentifier) is not ItemGrid grid)
             {
                 return;
             }
             var size = BaseSizes.GetValue(grid, value => new BaseSize(value.GridHeight));
             var save = SulfurSaveState.active;
-            var extraRows = ReadPurchases(save) * RowsPerPurchase;
-            if (extraRows > 0 && !save.CHECKPOINTS.Contains(DownwardLayout))
+            var extraRows = ReadPurchases(save, stashIdentifier) * RowsPerPurchase;
+            if (stashIdentifier.Length == 0 && extraRows > 0 && !save.CHECKPOINTS.Contains(DownwardLayout))
             {
                 // Older layouts grew upward. Move the old page intact when its extra rows are empty.
-                if (save.STASH.TryGetValue(MainStash, out var saved)
+                if (save.STASH.TryGetValue(StashKey(stashIdentifier), out var saved)
                     && saved.list.All(item => item?.position is { Length: >= 2 }
                         && item.position[1] + item.ySize <= size.Rows))
                 {
@@ -253,10 +260,10 @@ internal static class StashExpansion
         }
     }
 
-    [HarmonyPatch(typeof(PlayerStash), "PositionUI")]
-    private static class PositionStash
+    [HarmonyPatch(typeof(ServiceStation), "PositionUI")]
+    private static class PositionExpandedGrid
     {
-        private static void Prefix(PlayerStash __instance, out int __state)
+        private static void Prefix(ServiceStation __instance, out int __state)
         {
             __state = 0;
             var grid = __instance.Grid;
@@ -272,7 +279,7 @@ internal static class StashExpansion
             grid.RectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, grid.tileSize.y * size.Rows);
         }
 
-        private static void Postfix(PlayerStash __instance, int __state)
+        private static void Postfix(ServiceStation __instance, int __state)
         {
             if (__state == 0)
             {
@@ -310,43 +317,106 @@ internal static class StashExpansion
     {
         private static void Postfix(ShopKeeper __instance)
         {
-            if (!Plugin.Instance.SellExpansion.Value || !RalphServices.IsRalph(__instance.Npc)
-                || ReadPurchases(SulfurSaveState.active) >= MaxPurchases || __instance.Grid == null)
+            if (!Plugin.Instance.SellExpansion.Value || !RalphServices.IsRalph(__instance.Npc) || __instance.Grid == null
+                || SulfurSaveState.active is not { slotIndex: > 0 } save)
             {
                 return;
             }
             var grid = __instance.Grid;
-            if (grid.AllItems().Any(IsOffer))
+            var existing = grid.AllItems().Where(IsOffer).Select(item => OfferTargets[item.itemDefinition]).ToHashSet();
+            var stock = StorageTabBar.Entries.Where(entry => entry.Id != null && !existing.Contains(entry.Id)
+                && ReadPurchases(save, entry.Id) < MaxPurchases).ToArray();
+            if (stock.Length == 0)
             {
                 return;
             }
-            var pos = grid.GetPossibleSpace(Vector2Int.one);
-            if (pos.x < 0)
+            var freeSlots = grid.slots.Cast<GridSlot>().Count(slot => slot.ItemInSlot == null);
+            if (freeSlots < stock.Length)
             {
-                return;
+                var extraRows = (stock.Length - freeSlots + grid.GridWidth - 1) / grid.GridWidth;
+                GrowShop(__instance, grid.GridHeight + extraRows);
             }
-            if (offer == null)
+            foreach (var (id, icon, english, chinese) in stock)
+            {
+                var offer = GetOffer(id!, icon, english, chinese);
+                if (offer != null)
+                {
+                    var pos = grid.GetPossibleSpace(Vector2Int.one);
+                    if (pos.x >= 0)
+                    {
+                        grid.AddItemToPosition(offer, pos.x, pos.y);
+                    }
+                }
+            }
+        }
+
+        private static ItemDefinition? GetOffer(string id, string icon, string english, string chinese)
+        {
+            if (!Offers.TryGetValue(id, out var offer))
             {
                 var template = StaticInstance<AsyncAssetLoading>.Instance.itemDatabase.GetRawList()
-                    .FirstOrDefault(item => item != null && item.GetType() == typeof(ItemDefinition)
-                        && item.artwork != null && item.IsRepairKit);
-                if (template == null)
+                    .FirstOrDefault(item => item != null && item.GetType() == typeof(ItemDefinition) && item.IsRepairKit);
+                var artwork = StashExpansionArtwork.Get(icon);
+                if (template == null || artwork == null)
                 {
-                    return;
+                    return null;
                 }
                 offer = Object.Instantiate(template);
-                offer.name = "BetterSulfurStashExpansion";
-                offer.displayName = Name;
-                offer.description = Description;
+                offer.name = "BetterSulfurStashExpansion_" + id;
+                offer.artwork = artwork;
                 offer.inventorySize = Vector2Int.one;
                 offer.basePrice = Price;
                 offer.automaticConsume = false;
                 offer.sellable = false;
                 offer.useType = default;
                 offer.valueChangeOnItemConsume = new();
+                Offers.Add(id, offer);
+                OfferTargets.Add(offer, id);
             }
-            grid.AddItemToPosition(offer, pos.x, pos.y);
+            offer.displayName = Plugin.Text($"{english} Expansion", $"{chinese}扩容");
+            offer.description = Plugin.Text($"Adds two rows to {english}.", $"为{chinese}增加两行。");
+            return offer;
         }
+    }
+
+    [HarmonyPatch(typeof(ShopKeeper), "AddItemsFromData")]
+    private static class GrowBeforeLoadingShopStock
+    {
+        private static void Prefix(ShopKeeper __instance, List<InventoryData> cachedList)
+        {
+            if (!RalphServices.IsRalph(__instance.Npc) || __instance.Grid == null)
+            {
+                return;
+            }
+
+            // Ordinary merchandise sold into the extra rows still uses native shop serialization.
+            var rows = __instance.Grid.GridHeight;
+            foreach (var item in cachedList)
+            {
+                if (item?.position is { Length: >= 2 } && !item.equipped)
+                {
+                    rows = Math.Max(rows, item.position[1] + item.ySize);
+                }
+            }
+            GrowShop(__instance, rows);
+        }
+    }
+
+    private static void GrowShop(ShopKeeper shop, int rows)
+    {
+        var grid = shop.Grid;
+        if (rows <= grid.GridHeight)
+        {
+            return;
+        }
+
+        BaseSizes.GetValue(grid, value => new BaseSize(value.GridHeight));
+        if (Viewports.TryGetValue(grid, out var viewport))
+        {
+            viewport.RestoreParent();
+        }
+        Grow(grid, rows);
+        PositionServiceGrid(shop);
     }
 
     [HarmonyPatch(typeof(InventoryItem), nameof(InventoryItem.Use))]
@@ -354,11 +424,11 @@ internal static class StashExpansion
     {
         private static bool Prefix(InventoryItem __instance)
         {
-            if (!IsOffer(__instance))
+            if (__instance.itemDefinition == null || !OfferTargets.TryGetValue(__instance.itemDefinition, out var id))
             {
                 return true;
             }
-            Purchase(__instance);
+            Purchase(__instance, id);
             return false;
         }
     }
@@ -399,12 +469,12 @@ internal static class StashExpansion
             List<ItemDescriptionText> ___descriptionTextInUse)
         {
             RemainingRows.Remove(__instance);
-            if (IsOffer(inventoryItem))
+            if (inventoryItem.itemDefinition != null && OfferTargets.TryGetValue(inventoryItem.itemDefinition, out var id))
             {
-                ___titleTextFull.text = Name;
+                ___titleTextFull.text = inventoryItem.itemDefinition.displayName;
                 var childIndex = ___titleTextFull.transform.GetSiblingIndex() + 1;
-                AddText(__instance, Description, ref childIndex);
-                AddText(__instance, RemainingText(MaxPurchases - ReadPurchases(SulfurSaveState.active)), ref childIndex);
+                AddText(__instance, inventoryItem.itemDefinition.description, ref childIndex);
+                AddText(__instance, RemainingText(MaxPurchases - ReadPurchases(SulfurSaveState.active, id)), ref childIndex);
                 RemainingRows.Add(__instance, ___descriptionTextInUse[^1]);
                 LayoutRebuilder.MarkLayoutForRebuild(__instance.RectTransform);
             }

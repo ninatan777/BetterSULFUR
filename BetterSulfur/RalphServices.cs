@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -16,8 +17,12 @@ namespace BetterSulfur;
 internal static class RalphServices
 {
     private static readonly ConditionalWeakTable<DialogController, Button[]> HiddenOptions = new();
+    private static readonly System.Reflection.FieldInfo SelectionIcons =
+        AccessTools.Field(typeof(DialogOption), "selectionIcons");
     private static readonly AccessTools.FieldRef<DialogController, Button> Selected =
         AccessTools.FieldRefAccess<DialogController, Button>("selectedButton");
+    private static Sprite? quickRepairSprite;
+    private static bool attemptedLoadQuickRepairSprite;
     internal static bool IsRalph(Unit? unit) => unit != null && unit.unitSO != null
         && unit.unitSO.id == UnitIds.CongregationRepairman;
 
@@ -29,17 +34,15 @@ internal static class RalphServices
             return;
         }
         var save = SulfurSaveState.active;
-        var baseOptions = ___playerDialogButtons.ToArray();
-        Button? selected = null;
-        selected = AddOption(__instance, ___playerDialogButtons,
+        AddOption(__instance, ___playerDialogButtons,
             Plugin.Text("Repair all my equipped items.", "帮我快速维修装备物品耐久。"), () =>
         {
             if (!ReferenceEquals(save, SulfurSaveState.active) || __instance.CurrentSpeakable != speaker)
             {
                 return;
             }
-            ShowQuote(__instance, ___playerDialogButtons, baseOptions.Append(selected!).ToArray(), speaker, save);
-        });
+            ShowQuote(__instance, ___playerDialogButtons, ___playerDialogButtons.ToArray(), speaker, save);
+        }, ___playerDialogButtons.Count - 1, showQuickRepairIcon: true);
     }
 
     private static void ShowQuote(DialogController dialog, List<Button> buttons, Button[] mainOptions, DialogSpeaker speaker, SulfurSaveState save)
@@ -150,19 +153,96 @@ internal static class RalphServices
         }
     }
 
-    private static Button AddOption(DialogController dialog, List<Button> buttons, string label, Action? action = null)
+    private static Button AddOption(DialogController dialog, List<Button> buttons, string label, Action? action = null,
+        int? insertAt = null, bool showQuickRepairIcon = false)
     {
         var button = UnityEngine.Object.Instantiate(dialog.optionButton, dialog.optionsGroup, false);
         button.gameObject.SetActive(true);
         var option = button.GetComponent<DialogOption>();
         option.ActiveTextColor = SulfurConstants.COLOR_SulfurYellow;
         option.SetDialogOption(label);
+        if (showQuickRepairIcon)
+        {
+            option.ActivateIconType(DialogController.IconType.Repair);
+            SetQuickRepairIcon(option);
+        }
         if (action != null)
         {
             button.onClick.AddListener(() => action());
         }
-        buttons.Add(button);
+        if (insertAt.HasValue)
+        {
+            buttons.Insert(insertAt.Value, button);
+            button.transform.SetSiblingIndex(insertAt.Value);
+        }
+        else
+        {
+            buttons.Add(button);
+        }
         return button;
+    }
+
+    private static void SetQuickRepairIcon(DialogOption option)
+    {
+        var sprite = GetQuickRepairSprite();
+        if (sprite == null)
+        {
+            return;
+        }
+
+        foreach (var match in (Array)SelectionIcons.GetValue(option)!)
+        {
+            var iconType = match.GetType().GetField("iconType")?.GetValue(match);
+            if (!Equals(iconType, DialogController.IconType.Repair))
+            {
+                continue;
+            }
+
+            var iconObject = match.GetType().GetField("iconObject")?.GetValue(match) as GameObject;
+            var image = iconObject != null ? iconObject.GetComponent<Image>() : null;
+            if (image != null)
+            {
+                image.sprite = sprite;
+            }
+            return;
+        }
+    }
+
+    private static Sprite? GetQuickRepairSprite()
+    {
+        if (quickRepairSprite != null || attemptedLoadQuickRepairSprite)
+        {
+            return quickRepairSprite;
+        }
+        attemptedLoadQuickRepairSprite = true;
+
+        try
+        {
+            using var stream = typeof(RalphServices).Assembly.GetManifestResourceStream("BetterSulfur.QuickRepair.png");
+            if (stream == null)
+            {
+                Plugin.Instance.ReportError("Could not load the quick repair icon.");
+                return null;
+            }
+
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (texture.LoadImage(bytes.ToArray(), markNonReadable: true))
+            {
+                quickRepairSprite = Sprite.Create(texture,
+                    new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+                return quickRepairSprite;
+            }
+
+            UnityEngine.Object.Destroy(texture);
+        }
+        catch (Exception error)
+        {
+            Plugin.Instance.ReportError("Could not load the quick repair icon: " + error.Message);
+        }
+
+        return null;
     }
 
     private static (InventoryItem Item, float Durability, int Price)[] Quote() =>
