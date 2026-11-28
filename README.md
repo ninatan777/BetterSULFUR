@@ -8,6 +8,7 @@
 | BSv0.14 | 背包扩容 | [待设计](BetterSulfur/BACKLOG.md#v014-背包扩容)。 |
 | BSv0.15 | 水下氧气槽显示 | 已实现并安装到本机，通过 SULFUR 1.0.7 游戏副本验证。 |
 | BSv0.16 | 基地容器快速访问、任务页切换和标签记忆 | 已实现并安装到本机。已通过 SULFUR 1.0.7 游戏副本验证。 |
+| BSv0.161 | 探索地图的玩家容器快速访问 | 已实现，通过 SULFUR 1.0.7 游戏副本验证。见[开发清单](BetterSulfur/BACKLOG.md#v0161-探索地图容器快速访问)。 |
 | BSv0.17 | 按 `P` 短暂标记关卡转移点和区域门 | 已实现并安装到本机。已通过 SULFUR 1.0.7 游戏副本验证。见[开发清单](BetterSulfur/BACKLOG.md#v017-关卡转移点高亮显示)。 |
 
 「更好的火湖体验」由 `BetterSulfur`、`SulfurDamageNumbers` 和 `SulfurModConfig` 三个插件组成。版本任务和原有功能编号见 [开发清单](BetterSulfur/BACKLOG.md)，构建方式见 [BetterSulfur](BetterSulfur/README.md)。
