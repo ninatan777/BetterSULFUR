@@ -15,13 +15,13 @@ using Object = UnityEngine.Object;
 
 namespace SulfurModConfig;
 
-[BepInPlugin(ModConfigMenu.PluginGuid, "SULFUR Mod Config", "1.2.0")]
+[BepInPlugin(ModConfigMenu.PluginGuid, "SULFUR Mod Config", "1.2.1")]
 [BepInProcess("Sulfur.exe")]
 public sealed partial class Plugin : BaseUnityPlugin
 {
     private const PlayerSetting.SettingCategory ModCategory = (PlayerSetting.SettingCategory)1000;
     private static readonly ConditionalWeakTable<OptionsScreen, Page> Pages = new();
-    private static readonly ConditionalWeakTable<PlayerSetting, Draft> EditableRows = new();
+    private static readonly ConditionalWeakTable<PlayerSetting, Setting> EditableRows = new();
     private static ManualLogSource log = null!;
     private Harmony? harmony;
 
@@ -110,9 +110,9 @@ public sealed partial class Plugin : BaseUnityPlugin
 
             if (isModPage)
             {
-                page ??= Pages.GetValue(__instance, _ => new Page(___isInGameScene));
+                page ??= Pages.GetValue(__instance, _ => new Page());
                 __state = page;
-                page.AddRows(StaticInstance<AsyncAssetLoading>.Instance.playerSettings);
+                page.AddRows(StaticInstance<AsyncAssetLoading>.Instance.playerSettings, ___isInGameScene);
             }
         }
 
@@ -124,18 +124,13 @@ public sealed partial class Plugin : BaseUnityPlugin
                 return;
             }
             __state.AttachBindingRows(__instance, ___rebindOverlay, ___options);
-            ___options[___options.Count - 1].onButtonPressed += __instance.Hide;
-            if (__state.SaveRow != null)
-            {
-                __state.AttachSaveButton(___options[___options.Count - 2]);
-            }
         }
 
         private static void Finalizer(Page? __state) => __state?.RemoveTemporarySettings();
     }
 
     [HarmonyPatch(typeof(OptionsScreenOption), nameof(OptionsScreenOption.SetSetting))]
-    private static class FormatSaveButton
+    private static class FormatBindingButton
     {
         private static void Postfix(PlayerSetting setting, TextMeshProUGUI ___sliderValueText)
         {
@@ -169,34 +164,40 @@ public sealed partial class Plugin : BaseUnityPlugin
     }
 
     [HarmonyPatch(typeof(OptionsScreenOption), "SaveData")]
-    private static class EditDraft
+    private static class SaveSetting
     {
-        private static bool Prefix(PlayerSetting ___setting, Slider ___slider, Toggle ___checkboxToggle, float ___currentValueFloat,
-            OptionsScreen ___optionsScreen)
+        private static bool Prefix(OptionsScreenOption __instance, PlayerSetting ___setting, Slider ___slider,
+            Toggle ___checkboxToggle, float ___currentValueFloat)
         {
-            if (___setting == null || !EditableRows.TryGetValue(___setting, out var draft))
+            if (___setting == null || ___setting.settingCategory != ModCategory)
             {
                 return true;
             }
+            if (!EditableRows.TryGetValue(___setting, out var setting))
+            {
+                return false;
+            }
 
-            draft.Value = ___setting.settingType switch
+            var value = ___setting.settingType switch
             {
                 PlayerSetting.SettingType.Alternative => ___currentValueFloat,
                 PlayerSetting.SettingType.Bool => ___checkboxToggle.isOn ? 1f : 0f,
-                _ => draft.Snap(___slider.value)
+                _ => setting.Snap(___slider.value)
             };
-            ___setting.currentValue = draft.Value;
-            if (___setting.settingType != PlayerSetting.SettingType.Alternative)
+            var saved = setting.Apply(value);
+            ___setting.currentValue = setting.Value;
+            if (___setting.settingType == PlayerSetting.SettingType.Bool)
             {
-                ___setting.onValueChanged?.Invoke(draft.Value);
+                ___checkboxToggle.SetIsOnWithoutNotify(setting.Value > 0.5f);
             }
-            if (Pages.TryGetValue(___optionsScreen, out var page))
-            {
-                page.ResetSaveStatus();
-            }
+            ___setting.onValueChanged?.Invoke(setting.Value);
+            __instance.SetLabel(SaveLabel(___setting.prettyLabel, saved));
             return false;
         }
     }
+
+    private static string SaveLabel(string label, bool saved) =>
+        saved ? label : label + Text(" (save failed)", "（保存失败）");
 
     [HarmonyPatch]
     private static class ClosePage
@@ -217,18 +218,19 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
-    private sealed class Draft
+    private sealed class Setting
     {
+        private readonly ModConfigMenu.Registration mod;
+        private readonly Action<int>? applyToSession;
         internal ModConfigOption Option { get; }
-        internal float Original { get; set; }
-        internal float Value { get; set; }
-        internal Action<int>? ApplyToSession { get; }
+        internal float Value { get; private set; }
 
-        internal Draft(ModConfigOption option, (int Value, Action<int> Apply)? session)
+        internal Setting(ModConfigMenu.Registration mod, ModConfigOption option, (int Value, Action<int> Apply)? session)
         {
+            this.mod = mod;
             Option = option;
-            ApplyToSession = session?.Apply;
-            Original = Value = session.HasValue ? option.ChoiceIndex(session.Value.Value) : option.Read();
+            applyToSession = session?.Apply;
+            Value = session.HasValue ? option.ChoiceIndex(session.Value.Value) : option.Read();
         }
 
         internal float Snap(float value)
@@ -236,64 +238,110 @@ public sealed partial class Plugin : BaseUnityPlugin
             var snapped = Option.Minimum + Mathf.Round((value - Option.Minimum) / Option.Step) * Option.Step;
             return value >= Option.Maximum ? Option.Maximum : Mathf.Clamp(snapped, Option.Minimum, Option.Maximum);
         }
+
+        internal bool Apply(float value)
+        {
+            if (!mod.IsRegistered)
+            {
+                return false;
+            }
+            if (applyToSession == null)
+            {
+                Value = Option.Read();
+                if (value != Value && !SaveConfig(value))
+                {
+                    return false;
+                }
+                Value = Option.Read();
+                return true;
+            }
+            if (value == Value)
+            {
+                return true;
+            }
+            try
+            {
+                applyToSession(Option.Choices![(int)value]);
+                Value = value;
+                return true;
+            }
+            catch (Exception error)
+            {
+                log.LogError("Could not save session setting for " + mod.Guid + ": " + error);
+                return false;
+            }
+        }
+
+        private bool SaveConfig(float value)
+        {
+            var entry = Option.Entry!;
+            var config = entry.ConfigFile;
+            var previous = entry.BoxedValue;
+            var autosave = config.SaveOnConfigSet;
+            config.SaveOnConfigSet = false;
+            try
+            {
+                entry.BoxedValue = Option.ToValue(value);
+                mod.ReloadOptions();
+                config.Save();
+                return true;
+            }
+            catch (Exception error)
+            {
+                log.LogError("Could not apply configuration for " + mod.Guid + ": " + error);
+                try
+                {
+                    entry.BoxedValue = previous;
+                    mod.ReloadOptions();
+                }
+                catch (Exception rollbackError)
+                {
+                    log.LogError("Could not restore configuration for " + mod.Guid + ": " + rollbackError);
+                }
+                return false;
+            }
+            finally
+            {
+                config.SaveOnConfigSet = autosave;
+            }
+        }
     }
 
     private sealed class Page
     {
-        private readonly List<(ModConfigMenu.Registration Mod, Draft[] Settings)> mods = new();
-        private readonly bool inGame;
         private readonly List<PlayerSetting> rows = new();
-        private readonly List<(int Index, PlayerSetting Row, Draft Draft)> bindingRows = new();
+        private readonly List<(int Index, PlayerSetting Row, Setting Setting)> bindingRows = new();
         private Dictionary<string, PlayerSetting>? gameSettings;
-        private OptionsScreenOption? saveButton;
-        private string? saveStatus;
 
-        internal PlayerSetting? SaveRow { get; private set; }
-
-        internal Page(bool inGame)
-        {
-            this.inGame = inGame;
-            foreach (var mod in ModConfigMenu.RegisteredMods)
-            {
-                var drafts = new List<Draft>();
-                foreach (var option in mod.Options)
-                {
-                    var session = inGame ? option.OpenSession?.Invoke() : null;
-                    if (option.Entry != null || session.HasValue)
-                    {
-                        drafts.Add(new Draft(option, session));
-                    }
-                }
-                if (drafts.Count > 0)
-                {
-                    mods.Add((mod, drafts.ToArray()));
-                }
-            }
-        }
-
-        internal void AddRows(Dictionary<string, PlayerSetting> settings)
+        internal void AddRows(Dictionary<string, PlayerSetting> settings, bool inGame)
         {
             // The original menu looks up a row by name during construction.
             gameSettings = settings;
-            foreach (var (mod, drafts) in mods)
+            foreach (var mod in ModConfigMenu.RegisteredMods)
             {
-                if (!mod.IsRegistered)
+                var hasHeader = false;
+                foreach (var option in mod.Options)
                 {
-                    continue;
-                }
-
-                AddRow(PlayerSetting.SettingType.Info, "<color=#F9CF61><b>" + mod.Title.InLanguage(Chinese) + "</b></color>");
-                foreach (var draft in drafts)
-                {
-                    var option = draft.Option;
+                    var session = inGame ? option.OpenSession?.Invoke() : null;
+                    if (option.Entry == null && !session.HasValue)
+                    {
+                        continue;
+                    }
+                    if (!hasHeader)
+                    {
+                        AddRow(PlayerSetting.SettingType.Info, "<color=#F9CF61><b>" + mod.Title.InLanguage(Chinese) + "</b></color>");
+                        hasHeader = true;
+                    }
+                    var setting = new Setting(mod, option, session);
                     var isBinding = option.Binding != ModConfigOption.BindingKind.None;
                     var type = isBinding ? PlayerSetting.SettingType.Button
                         : option.Labels != null ? PlayerSetting.SettingType.Alternative
                         : option.Entry?.SettingType == typeof(bool) ? PlayerSetting.SettingType.Bool : PlayerSetting.SettingType.Slider;
-                    var row = AddRow(type, isBinding ? BindingLabel(draft) : option.Label.InLanguage(Chinese));
+                    var row = AddRow(type, isBinding ? BindingLabel(setting) : option.Label.InLanguage(Chinese));
+                    row.currentValue = setting.Value;
                     if (isBinding)
                     {
-                        bindingRows.Add((rows.Count - 1, row, draft));
+                        bindingRows.Add((rows.Count - 1, row, setting));
                         continue;
                     }
                     if (option.Labels != null)
@@ -309,8 +357,7 @@ public sealed partial class Plugin : BaseUnityPlugin
                     row.maxValue = option.Maximum;
                     row.increments = option.Step;
                     row.showDecimals = option.Entry?.SettingType == typeof(float);
-                    row.currentValue = draft.Value;
-                    EditableRows.Add(row, draft);
+                    EditableRows.Add(row, setting);
                 }
             }
 
@@ -318,11 +365,6 @@ public sealed partial class Plugin : BaseUnityPlugin
             {
                 AddRow(PlayerSetting.SettingType.Info, Text("No configurable mods", "没有可配置的 Mod"));
             }
-            else
-            {
-                SaveRow = AddRow(PlayerSetting.SettingType.Button, saveStatus ?? Text("Save and Apply", "保存并应用"));
-            }
-            AddRow(PlayerSetting.SettingType.Button, inGame ? Text("Back", "返回") : Text("Back to Main Menu", "返回主菜单"));
         }
 
         private PlayerSetting AddRow(PlayerSetting.SettingType type, string label)
@@ -365,6 +407,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             RemoveTemporarySettings();
             foreach (var row in rows)
             {
+                EditableRows.Remove(row);
                 if (row.alternatives != null)
                 {
                     foreach (var alternative in row.alternatives)
@@ -376,136 +419,20 @@ public sealed partial class Plugin : BaseUnityPlugin
             }
             rows.Clear();
             bindingRows.Clear();
-            SaveRow = null;
-            saveButton = null;
-        }
-
-        internal void AttachSaveButton(OptionsScreenOption button)
-        {
-            saveButton = button;
-            button.onButtonPressed += Save;
         }
 
         internal void AttachBindingRows(OptionsScreen screen, GameObject overlay, List<OptionsScreenOption> options)
         {
-            foreach (var (index, row, draft) in bindingRows)
+            foreach (var (index, row, setting) in bindingRows)
             {
                 var button = options[index];
                 button.onButtonPressed += () =>
                 {
                     if (capture == null)
                     {
-                        capture = new BindingCapture(screen, overlay, this, draft, row, button);
+                        capture = new BindingCapture(screen, overlay, this, setting, row, button);
                     }
                 };
-            }
-        }
-
-        internal void ResetSaveStatus()
-        {
-            if (saveStatus != null)
-            {
-                SetSaveStatus(null);
-            }
-        }
-
-        private void SetSaveStatus(string? status)
-        {
-            saveStatus = status;
-            if (SaveRow != null && saveButton != null)
-            {
-                var label = status ?? Text("Save and Apply", "保存并应用");
-                SaveRow.prettyLabel = label;
-                saveButton.SetLabel(label);
-            }
-        }
-
-        private void Save()
-        {
-            var failed = false;
-            var applied = 0;
-            foreach (var (mod, settings) in mods)
-            {
-                var changed = settings.Where(draft => draft.Value != draft.Original).ToArray();
-                if (mod.IsRegistered && changed.Length > 0)
-                {
-                    var configChanges = changed.Where(draft => draft.ApplyToSession == null).ToArray();
-                    if (configChanges.Length > 0)
-                    {
-                        if (TryApply(mod, configChanges))
-                        {
-                            foreach (var draft in configChanges)
-                            {
-                                draft.Original = draft.Value = draft.Option.Read();
-                            }
-                            applied++;
-                        }
-                        else
-                        {
-                            failed = true;
-                        }
-                    }
-                    foreach (var draft in changed.Where(draft => draft.ApplyToSession != null))
-                    {
-                        try
-                        {
-                            draft.ApplyToSession!(draft.Option.Choices![(int)draft.Value]);
-                            draft.Original = draft.Value;
-                            applied++;
-                        }
-                        catch (Exception error)
-                        {
-                            failed = true;
-                            log.LogError(error);
-                        }
-                    }
-                }
-            }
-
-            SetSaveStatus(failed ? Text("Apply failed. Retry", "应用失败，点击重试")
-                : applied > 0 ? Text("Saved and applied", "已保存并应用")
-                : Text("No changes to apply", "没有待应用的更改"));
-        }
-
-        private static bool TryApply(ModConfigMenu.Registration mod, Draft[] changed)
-        {
-            var config = mod.Config;
-            var original = changed.Select(draft => draft.Option.Entry!.BoxedValue).ToArray();
-            var autosave = config.SaveOnConfigSet;
-            config.SaveOnConfigSet = false;
-            try
-            {
-                foreach (var draft in changed)
-                {
-                    draft.Option.Entry!.BoxedValue = draft.Option.ToValue(draft.Value);
-                }
-                config.Save();
-                config.Reload();
-                mod.ReloadOptions();
-                log.LogInfo("Saved and applied configuration for " + mod.Guid);
-                return true;
-            }
-            catch (Exception error)
-            {
-                log.LogError("Could not apply configuration for " + mod.Guid + ": " + error);
-                try
-                {
-                    for (var i = 0; i < changed.Length; i++)
-                    {
-                        changed[i].Option.Entry!.BoxedValue = original[i];
-                    }
-                    config.Save();
-                    mod.ReloadOptions();
-                }
-                catch (Exception rollbackError)
-                {
-                    log.LogError("Could not restore configuration for " + mod.Guid + ": " + rollbackError);
-                }
-                return false;
-            }
-            finally
-            {
-                config.SaveOnConfigSet = autosave;
             }
         }
     }

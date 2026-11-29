@@ -36,6 +36,6 @@ Copy-Item -LiteralPath './bin/Release/netstandard2.1/SulfurDamageNumbers.dll' -D
 
 从 Steam 启动后，在 `BepInEx/LogOutput.log` 确认出现 `Watching enemy damage events for floating damage numbers`。进战斗后可检查普通伤害、冰霜附伤和暴击的颜色与字号。基础字号为 26 时，三者分别为 26、22 和 30。
 
-安装同级项目的 `SulfurModConfig.dll` 后，从主菜单进入「选项 → Mod 配置 → 伤害数字」，可调整数字大小、显示时长、上浮速度和命中散开距离。每次命中会在命中点周围随机选择一个位置，并优先避开屏幕上已有的伤害数字。散开距离在 0.1–3 世界单位之间，表示离命中点的最大偏移，默认值为 0.7。数字大小可在 8–160 间调节，默认值为 26。点击「保存并应用」后，本次进程中的后续命中使用新参数。也可在游戏关闭时直接编辑 `BepInEx/config/local.sulfur.damagenumbers.cfg`，下次启动会读取文件。
+安装同级项目的 `SulfurModConfig.dll` 后，从主菜单进入「选项 → Mod 配置 → 伤害数字」，可调整数字大小、显示时长、上浮速度和命中散开距离。每次命中会在命中点周围随机选择一个位置，并优先避开屏幕上已有的伤害数字。散开距离在 0.1–3 世界单位之间，表示离命中点的最大偏移，默认值为 0.7。数字大小可在 8–160 间调节，默认值为 26。使用 SulfurModConfig 1.2.1 或更新版本时，修改立即保存，后续命中使用新参数。也可在游戏关闭时直接编辑 `BepInEx/config/local.sulfur.damagenumbers.cfg`，下次启动会读取文件。
 
 如果游戏更新后日志显示 `The damage event has changed`，请用 ILSpy 检查 `PerfectRandom.Sulfur.Core.Units.Unit.ReceiveDamage` 和 `onDamageRecieved` 是否已改名或签名变化。

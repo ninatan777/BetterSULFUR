@@ -12,13 +12,13 @@ public sealed partial class Plugin
 {
     private static BindingCapture? capture;
 
-    private static string BindingLabel(Draft draft)
+    private static string BindingLabel(Setting setting)
     {
-        var value = (int)draft.Value;
-        var name = draft.Option.Binding == ModConfigOption.BindingKind.Keyboard
+        var value = (int)setting.Value;
+        var name = setting.Option.Binding == ModConfigOption.BindingKind.Keyboard
             ? ((Key)value).ToString()
             : MouseShortcutInput.Display((MouseShortcut)value, Chinese);
-        return draft.Option.Label.InLanguage(Chinese) + "   [ " + name + " ]";
+        return setting.Option.Label.InLanguage(Chinese) + "   [ " + name + " ]";
     }
 
     private static void FinishCapture()
@@ -57,27 +57,27 @@ public sealed partial class Plugin
         private readonly GameObject overlay;
         private readonly TextMeshProUGUI? prompt;
         private readonly string? previousPrompt;
-        private readonly Draft draft;
+        private readonly Setting setting;
         private readonly PlayerSetting row;
         private readonly OptionsScreenOption button;
         private readonly int startedAt = Time.frameCount;
         private ButtonControl? capturedControl;
         private int? capturedValue;
 
-        internal BindingCapture(OptionsScreen screen, GameObject overlay, Page page, Draft draft,
+        internal BindingCapture(OptionsScreen screen, GameObject overlay, Page page, Setting setting,
             PlayerSetting row, OptionsScreenOption button)
         {
             Screen = screen;
             Page = page;
             this.overlay = overlay;
-            this.draft = draft;
+            this.setting = setting;
             this.row = row;
             this.button = button;
             prompt = overlay.GetComponentInChildren<TextMeshProUGUI>(includeInactive: true);
             if (prompt != null)
             {
                 previousPrompt = prompt.text;
-                prompt.text = draft.Option.Binding == ModConfigOption.BindingKind.Keyboard
+                prompt.text = setting.Option.Binding == ModConfigOption.BindingKind.Keyboard
                     ? Text("Press a key  •  Esc to cancel", "按下一个键 · Esc 取消")
                     : Text("Hold Ctrl, Alt or Shift, then click  •  Esc to cancel", "按住 Ctrl、Alt 或 Shift，再点击鼠标 · Esc 取消");
             }
@@ -99,11 +99,10 @@ public sealed partial class Plugin
                 }
                 if (capturedValue.HasValue)
                 {
-                    draft.Value = capturedValue.Value;
-                    row.currentValue = draft.Value;
-                    row.prettyLabel = BindingLabel(draft);
-                    button.SetLabel(row.prettyLabel);
-                    Page.ResetSaveStatus();
+                    var saved = setting.Apply(capturedValue.Value);
+                    row.currentValue = setting.Value;
+                    row.prettyLabel = BindingLabel(setting);
+                    button.SetLabel(SaveLabel(row.prettyLabel, saved));
                 }
                 return true;
             }
@@ -124,7 +123,7 @@ public sealed partial class Plugin
                     capturedControl = keyboard.escapeKey;
                     return;
                 }
-                if (draft.Option.Binding == ModConfigOption.BindingKind.Keyboard)
+                if (setting.Option.Binding == ModConfigOption.BindingKind.Keyboard)
                 {
                     foreach (var key in keyboard.allKeys)
                     {
@@ -138,7 +137,7 @@ public sealed partial class Plugin
                 }
                 return;
             }
-            if (device is Mouse mouse && draft.Option.Binding == ModConfigOption.BindingKind.ModifiedMouse)
+            if (device is Mouse mouse && setting.Option.Binding == ModConfigOption.BindingKind.ModifiedMouse)
             {
                 var modifiers = MouseShortcutInput.GetModifiers(Keyboard.current);
                 if (modifiers == MouseShortcut.None)

@@ -1,6 +1,6 @@
 # SULFUR Mod Config
 
-从主菜单打开「选项」，选择左侧最后一项「Mod 配置」。页面按 Mod 分组显示已注册的参数。点击「保存并应用」会写入各 Mod 的 BepInEx 配置并调用其重载回调。关闭选项页会丢弃尚未保存的修改。
+从主菜单打开「选项」，选择左侧最后一项「Mod 配置」。页面按 Mod 分组显示已注册的参数。修改后立即应用并写入各 Mod 的 BepInEx 配置。快捷键在录制完成后保存，录制中可按 `Esc` 取消。
 
 需要 SULFUR Steam 版和 BepInEx 5。用 .NET 8 SDK 在项目目录运行 `dotnet build -c Release`。插件文件为 `bin/Release/netstandard2.1/SulfurModConfig.dll`，安装位置为游戏目录下的 `BepInEx/plugins/SulfurModConfig/`。
 
@@ -39,4 +39,4 @@ public sealed class ExampleDisplay : BaseUnityPlugin
 }
 ```
 
-接口支持整数滑块、浮点滑块和布尔开关。每次注册传入一个或多个属于该插件 `Config` 的配置项。保存时菜单会重读配置文件，再在 Unity 主线程调用发生变化的 Mod 的回调。回调应从 `ConfigEntry.Value` 更新运行时参数或重建受影响的状态，避免重复注册 Harmony 补丁或事件监听。若需把配置菜单做成可选依赖，可以参考伤害数字 Mod 对软依赖的处理。
+接口支持整数滑块、浮点滑块和布尔开关。每次注册传入一个或多个属于该插件 `Config` 的配置项。菜单更新发生变化的 `ConfigEntry.Value`，在 Unity 主线程调用对应的回调，然后写入配置文件。回调在拖动滑块时可能连续触发，应从 `ConfigEntry.Value` 更新受影响的运行时状态，避免重复注册 Harmony 补丁或事件监听。若需把配置菜单做成可选依赖，可以参考伤害数字 Mod 对软依赖的处理。

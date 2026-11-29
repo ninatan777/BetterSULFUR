@@ -13,13 +13,12 @@ internal static class AutoPickup
     private delegate bool PickupAction(InteractionManager manager, Pickup pickup);
     private static readonly PickupAction Execute = AccessTools.MethodDelegate<PickupAction>(
         AccessTools.DeclaredMethod(typeof(InteractionManager), "ExecutePickup"));
-    internal static bool Active;
     private static float nextScan;
 
     private static void Postfix(InteractionManager __instance, List<Interactable> ____activeInteractables)
     {
         var game = Plugin.Game;
-        if (!Active || game == null || game.gameState != GameState.Running || Time.time < nextScan)
+        if (!Plugin.Instance.AutoPickupActive || game == null || game.gameState != GameState.Running || Time.time < nextScan)
         {
             return;
         }

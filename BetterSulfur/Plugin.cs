@@ -17,9 +17,9 @@ using UnityEngine.InputSystem;
 
 namespace BetterSulfur;
 
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.9")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.10")]
 [BepInProcess("Sulfur.exe")]
-[BepInDependency(ModConfigMenu.PluginGuid, "1.2.0")]
+[BepInDependency(ModConfigMenu.PluginGuid, "1.2.1")]
 [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]
 public sealed class Plugin : BaseUnityPlugin
 {
@@ -37,6 +37,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal ConfigEntry<bool> QuickRepair = null!;
     internal ConfigEntry<bool> DestroyItems = null!;
     internal ConfigEntry<bool> PickupHotkey = null!;
+    private ConfigEntry<bool> pickupActive = null!;
     internal ConfigEntry<bool> PickUpOwnDrops = null!;
     internal ConfigEntry<bool> SellExpansion = null!;
     internal ConfigEntry<bool> AutoQuestItems = null!;
@@ -45,7 +46,8 @@ public sealed class Plugin : BaseUnityPlugin
     private ConfigEntry<bool> transitionMarkersEnabled = null!;
     private ConfigEntry<Key> transitionMarkerKey = null!;
     private bool legacyPickup;
-    private SulfurSaveState? pickupSave;
+    private bool PickupKeyConflict => legacyPickup && PickupKey.Value == Key.J;
+    internal bool AutoPickupActive => PickupHotkey.Value && !PickupKeyConflict && pickupActive.Value;
     private readonly EnemyHealth enemyHealth = new();
     private readonly OxygenHud oxygenHud = new();
     private readonly TransitionMarkers transitionMarkers = new();
@@ -65,6 +67,8 @@ public sealed class Plugin : BaseUnityPlugin
         QuickRepair = Enabled("Quick Repair");
         DestroyItems = Enabled("Destroy Items");
         PickupHotkey = Enabled("Auto Pickup", false);
+        pickupActive = Config.Bind("Auto Pickup", "Active", false,
+            "The last auto-pickup state selected with the toggle key.");
         PickUpOwnDrops = Config.Bind("Auto Pickup", "Pick Up Own Drops", false);
         SellExpansion = Enabled("Stash Expansion");
         AutoQuestItems = Enabled("Auto Quest Items");
@@ -132,15 +136,7 @@ public sealed class Plugin : BaseUnityPlugin
         ModConfigOption.Toggle(entry, L(english, chinese));
 
     private void AddGroup(string id, ModConfigLabel label, params ModConfigOption[] options) =>
-        groups.Add(ModConfigMenu.RegisterGroup(this, id, label, ReloadSettings, options));
-
-    private void ReloadSettings()
-    {
-        if (!PickupHotkey.Value || (legacyPickup && PickupKey.Value == Key.J))
-        {
-            AutoPickup.Active = false;
-        }
-    }
+        groups.Add(ModConfigMenu.RegisterGroup(this, id, label, static () => { }, options));
 
     private static (int Value, Action<int> Apply)? OpenDifficulty()
     {
@@ -203,25 +199,44 @@ public sealed class Plugin : BaseUnityPlugin
             && Keyboard.current?[key]?.wasPressedThisFrame == true;
         transitionMarkers.Update(Game, transitionMarkersEnabled.Value, showMarkers);
 
-        if (!ReferenceEquals(pickupSave, SulfurSaveState.active))
-        {
-            pickupSave = SulfurSaveState.active;
-            AutoPickup.Active = false;
-        }
         if (Game != null && Game.gameState == GameState.Running && PickupHotkey.Value
             && PickupKey.Value != Key.None && Keyboard.current != null
             && Keyboard.current[PickupKey.Value]?.wasPressedThisFrame == true)
         {
-            if (legacyPickup && PickupKey.Value == Key.J)
+            if (PickupKeyConflict)
             {
                 Notify(Text("Choose another key for Better SULFUR auto pickup", "J 键由旧自动拾取插件使用，请为新版选择其他键"));
             }
             else
             {
-                AutoPickup.Active = !AutoPickup.Active;
-                Notify(AutoPickup.Active ? Text("Auto pickup on", "自动拾取已开启") : Text("Auto pickup off", "自动拾取已关闭"));
+                ToggleAutoPickup();
             }
         }
+    }
+
+    private void ToggleAutoPickup()
+    {
+        var previous = pickupActive.Value;
+        var autosave = Config.SaveOnConfigSet;
+        Config.SaveOnConfigSet = false;
+        try
+        {
+            pickupActive.Value = !previous;
+            Config.Save();
+        }
+        catch (Exception error)
+        {
+            pickupActive.Value = previous;
+            Logger.LogError("Could not save auto-pickup state: " + error);
+            Notify(Text("Could not save auto-pickup state", "自动拾取状态保存失败"));
+            return;
+        }
+        finally
+        {
+            Config.SaveOnConfigSet = autosave;
+        }
+
+        Notify(pickupActive.Value ? Text("Auto pickup on", "自动拾取已开启") : Text("Auto pickup off", "自动拾取已关闭"));
     }
 
     private void OnGUI()
