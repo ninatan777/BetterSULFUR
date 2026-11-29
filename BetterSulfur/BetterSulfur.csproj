@@ -8,7 +8,9 @@
     <BepInExCoreDir Condition="'$(BepInExCoreDir)' == ''">$(SulfurGameDir)/BepInEx/core</BepInExCoreDir>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="images/*.png" LogicalName="BetterSulfur.StorageTabs.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="images/*.png" Exclude="images/fixing.png;images/morespace.png" LogicalName="BetterSulfur.StorageTabs.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="images/fixing.png" LogicalName="BetterSulfur.QuickRepair.png" />
+    <EmbeddedResource Include="images/morespace.png" LogicalName="BetterSulfur.StashExpansion.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SulfurModConfig/SulfurModConfig.csproj" Private="false" />

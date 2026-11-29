@@ -205,7 +205,6 @@ public sealed class Plugin : BaseUnityPlugin
                 Notify(AutoPickup.Active ? Text("Auto pickup on", "自动拾取已开启") : Text("Auto pickup off", "自动拾取已关闭"));
             }
         }
-        enemyHealth.Update(HealthBars.Value);
     }
 
     private void OnGUI()
@@ -214,7 +213,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             return;
         }
-        enemyHealth.Draw();
+        enemyHealth.Draw(HealthBars.Value);
         var oxygenBounds = oxygenHud.Draw();
         if (notice != null && Time.unscaledTime < noticeUntil)
         {

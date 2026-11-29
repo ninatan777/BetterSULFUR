@@ -17,7 +17,7 @@ internal sealed class StorageTabBar
     private static readonly Color Selected = new(0.46f, 0.28f, 0.08f);
     private static readonly Color Gold = new(1f, 0.72f, 0.28f);
 
-    private static readonly (string? Id, string Icon, string English, string Chinese)[] Entries =
+    internal static readonly (string? Id, string Icon, string English, string Chinese)[] Entries =
     {
         (null, "testing", "Quests", "任务"),
         ("", "Stash", "Stash", "储藏箱"),
@@ -207,7 +207,19 @@ internal sealed class StorageTabBar
         {
             return sprite;
         }
-        using var stream = typeof(StorageTabBar).Assembly.GetManifestResourceStream($"BetterSulfur.StorageTabs.{name}.png");
+        var texture = LoadIconTexture($"BetterSulfur.StorageTabs.{name}.png", markNonReadable: true);
+        if (texture == null)
+        {
+            return null;
+        }
+        sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+        Icons.Add(name, sprite);
+        return sprite;
+    }
+
+    internal static Texture2D? LoadIconTexture(string resource, bool markNonReadable)
+    {
+        using var stream = typeof(StorageTabBar).Assembly.GetManifestResourceStream(resource);
         if (stream == null)
         {
             return null;
@@ -215,14 +227,12 @@ internal sealed class StorageTabBar
         using var bytes = new System.IO.MemoryStream();
         stream.CopyTo(bytes);
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        if (!texture.LoadImage(bytes.ToArray(), markNonReadable: true))
+        if (!texture.LoadImage(bytes.ToArray(), markNonReadable))
         {
             UnityEngine.Object.Destroy(texture);
             return null;
         }
-        sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
-        Icons.Add(name, sprite);
-        return sprite;
+        return texture;
     }
 }
 
