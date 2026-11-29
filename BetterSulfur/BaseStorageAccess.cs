@@ -30,7 +30,7 @@ internal static class BaseStorageAccess
     {
         var game = Plugin.Game;
         return ui.IsOpened && ui.PlayerBackpackGrid != null
-            && game != null && game.IsPlayerAtChurch && game.gameState != GameState.Loading
+            && game != null && game.PlayerUnit != null && game.gameState != GameState.Loading
             && ui.interactableThatOpenedStash == null
             && ui.CurrentServiceStation == remote;
     }
@@ -54,8 +54,10 @@ internal static class BaseStorageAccess
 
             // Several physical chests can share one grid. The registered station owns its UI.
             var id = stash.StashIdentifier;
-            if (ui.Stashes.TryGetValue(id, out var station) && station is PlayerStash owner && owner != null
-                && owner.Grid != null && owner.Grid == ui.GetStashItemGrid(id))
+            var grid = ui.GetStashItemGrid(id);
+            if (grid != null && grid.IsPlayerStash && stash.Grid == grid
+                && ui.Stashes.TryGetValue(id, out var station) && station is PlayerStash owner && owner != null
+                && owner.Grid == grid)
             {
                 available.TryAdd(id, owner);
             }
@@ -115,8 +117,13 @@ internal static class BaseStorageAccess
             session?.Tabs.Hide();
             return;
         }
-        session ??= Sessions.GetValue(ui, inventory => new Session(inventory));
         var available = AvailableStashes(ui);
+        if (available.Count == 0 && session?.RemoteStash == null && !Plugin.Game.IsPlayerAtChurch)
+        {
+            session?.Tabs.Hide();
+            return;
+        }
+        session ??= Sessions.GetValue(ui, inventory => new Session(inventory));
         if (reopening && session.RemoteStash == null && session.LastTabId is { } id)
         {
             if (available.TryGetValue(id, out var stash))
