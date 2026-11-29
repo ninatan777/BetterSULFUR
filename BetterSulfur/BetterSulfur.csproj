@@ -11,6 +11,7 @@
     <EmbeddedResource Include="images/*.png" Exclude="images/fixing.png;images/morespace.png" LogicalName="BetterSulfur.StorageTabs.%(Filename)%(Extension)" />
     <EmbeddedResource Include="images/fixing.png" LogicalName="BetterSulfur.QuickRepair.png" />
     <EmbeddedResource Include="images/morespace.png" LogicalName="BetterSulfur.StashExpansion.png" />
+    <EmbeddedResource Include="images/TransitionMarkers/testing.png" LogicalName="BetterSulfur.TransitionMarkers.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SulfurModConfig/SulfurModConfig.csproj" Private="false" />
