@@ -1,9 +1,9 @@
 /*
  * ============================================================================
- * 【模块导读】Mod 配置总台对外公开接口（SulfurModConfig 公共 API）
+ * 【模块导读】Mod 配置总台对外公开接口（BetterSulfur.ModConfig 公共 API）
  * ============================================================================
  * 负责功能：
- *   给其他插件（如 BetterSulfur、SulfurDamageNumbers）提供的“说明书与注册前台”：
+ *   给伤害数字等模块和引用本程序集的插件提供的“说明书与注册前台”：
  *   1. ModConfigLabel：双语标签结构（同时提供英文与可选中文，跟随游戏语言自动切换）。
  *   2. ModConfigOption：6 种可视化配置控件工厂方法：
  *      - `Slider`（整数或浮点滑块）
@@ -30,7 +30,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine.InputSystem;
 
-namespace SulfurModConfig;
+namespace BetterSulfur.ModConfig;
 
 // 双语显示文本：支持中英文，若未传中文则在中文界面下自动回退显示英文。
 public readonly struct ModConfigLabel
@@ -162,10 +162,10 @@ public sealed class ModConfigOption
 // 配置总台全局注册入口：保存所有已注册 Mod 分组的有序字典。
 public static class ModConfigMenu
 {
-    public const string PluginGuid = "local.sulfur.modconfig";
+    internal const string LegacyPluginGuid = "local.sulfur.modconfig";
 
     // 用 (插件 GUID, 分组 ID) 作为联合主键，允许像 BetterSulfur 这样的大 Mod 把选项拆成 10 个独立分组，
-    // 同时也允许像 SulfurDamageNumbers 这样的小 Mod 直接用空分组名注册一整块。
+    // 同时也允许只需一个分组的 Mod 直接用空分组名注册一整块。
     private static readonly Dictionary<(string Guid, string Group), Registration> registrations = new();
 
     internal static IEnumerable<Registration> RegisteredMods => registrations.Values;

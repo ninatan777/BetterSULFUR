@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * 【模块导读】热键与鼠标组合键实时录制器（SulfurModConfig 局部类）
+ * 【模块导读】热键与鼠标组合键实时录制器（ModConfigHost 局部类）
  * ============================================================================
  * 负责功能：
  *   当玩家在「Mod 配置」里点击一个热键按钮（如「切换按键 [ J ]」或「销毁快捷键 [ Alt + 左键 ]」）时：
@@ -24,9 +24,9 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 
-namespace SulfurModConfig;
+namespace BetterSulfur.ModConfig;
 
-public sealed partial class Plugin
+internal static partial class ModConfigHost
 {
     // 全局同一时刻只允许存在一个进行中的热键录制会话
     private static BindingCapture? capture;
@@ -49,7 +49,7 @@ public sealed partial class Plugin
     }
 
     // 玩家录制到一半 Alt+Tab 切出游戏窗口时，自动取消录制并还原遮罩层，防止切回来卡死在弹窗里。
-    private void OnApplicationFocus(bool focused)
+    internal static void OnApplicationFocus(bool focused)
     {
         if (!focused)
         {
@@ -58,7 +58,7 @@ public sealed partial class Plugin
     }
 
     // 在 LateUpdate 中推进录制收尾（等录到的按键彻底松开后再关弹窗并保存，避免按键抬起事件漏给底层 UI）。
-    private void LateUpdate()
+    internal static void LateUpdate()
     {
         if (capture != null && capture.Tick())
         {

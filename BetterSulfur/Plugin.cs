@@ -1,12 +1,12 @@
 /*
  * ============================================================================
- * 【模块导读】BetterSulfur 插件总入口 & 配置/热键/HUD 调度中心（对应版本：v1.1.11 / 总览）
+ * 【模块导读】BetterSulfur 插件总入口 & 配置/热键/HUD 调度中心（对应版本：v1.2.0 / 总览）
  * ============================================================================
  * 负责功能：
  *   整个《更好的火湖体验》核心体验包的“总司令部”，继承自 BepInEx 的 BaseUnityPlugin：
- *   1. 在 Awake() 中绑定全部 14 项 BepInEx 持久化配置（存储在 BepInEx/config/*.cfg），
- *      并向配置总台 SulfurModConfig 注册 10 个可视化分组（含热键录制、开关、存档难度选择器）。
- *   2. 一键加载当前程序集里的所有 Harmony 补丁（`harmony.PatchAll`），若任一补丁加载异常则全部回滚。
+ *   1. 在 Awake() 中绑定各项 BepInEx 持久化配置（存储在 BepInEx/config/*.cfg），
+ *      初始化内置伤害数字后，再向配置总台注册其余 10 个可视化分组（含热键录制、开关、存档难度选择器）。
+ *   2. 按旧插件检测结果逐类加载 Harmony 补丁，若任一补丁加载异常则全部回滚。
  *   3. 在 Start() 中检测是否并存旧版 `自动拾取.dll`，避免 J 键冲突。
  *   4. 在 Update() 中监听热键（P 键高亮转移点、J 键切换自动拾取并实时保存状态）。
  *   5. 在 OnGUI() 中统一绘制三大 HUD：敌人头顶血条、关卡转移点标记、水下氧气槽，以及底部居中提示条。
@@ -14,7 +14,7 @@
  *
  * 切入的游戏原版点位：
  *   - InventoryItem.OnPointerClick（前置拦截 Prefix）：实现背包内 Alt+左键快捷销毁物品。
- *   - 通过 `harmony.PatchAll(typeof(Plugin).Assembly)` 自动挂载同目录下其他 14 个文件里的全部补丁。
+ *   - 通过 CreateClassProcessor 挂载符合条件的补丁；旧模块已加载时跳过对应补丁。
  *
  * 【常见可调参数】
  *   1. 底部提示条停留时间（Notify 方法第 253 行）：`2.5f`（单位：秒）。
@@ -36,7 +36,8 @@ using I2.Loc;
 using PerfectRandom.Sulfur.Core;
 using PerfectRandom.Sulfur.Core.Items;
 using PerfectRandom.Sulfur.Core.UI;
-using SulfurModConfig;
+using BetterSulfur.ModConfig;
+using BetterSulfur.DamageNumbers;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -46,11 +47,8 @@ namespace BetterSulfur;
 // BepInEx 插件元数据：
 // - Guid：插件全球唯一标识，也决定了 BepInEx/config/ 下的配置文件名
 // - BepInProcess：限定只在 Sulfur.exe 进程中加载
-// - BepInDependency：声明硬依赖，确保配置总台和伤害飘字插件一定先于本插件初始化
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.11")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.2.0")]
 [BepInProcess("Sulfur.exe")]
-[BepInDependency(ModConfigMenu.PluginGuid, "1.2.1")]
-[BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid = "local.sulfur.betterexperience";
@@ -66,6 +64,8 @@ public sealed class Plugin : BaseUnityPlugin
 
     private readonly List<IDisposable> groups = new(); // 已注册到配置总台的分组句柄，卸载时用来注销
     private Harmony? harmony;
+    private DamageNumbersModule? damageNumbers;
+    private bool legacyMenu;
 
     // 供各个模块读取的 BepInEx 持久化配置项
     internal ConfigEntry<bool> HealthBars = null!;             // 显示敌人血条
@@ -105,8 +105,50 @@ public sealed class Plugin : BaseUnityPlugin
     // Unity 生命周期：插件加载时执行一次，完成“绑定配置 -> 注册菜单 -> 注入 Harmony 补丁”三部曲。
     private void Awake()
     {
-        Instance = this;
+        try
+        {
+            legacyMenu = LegacyPluginLoaded(ModConfigMenu.LegacyPluginGuid, "SulfurModConfig.dll");
+            var legacyNumbers = LegacyPluginLoaded(DamageNumbersModule.LegacyPluginGuid, "SulfurDamageNumbers.dll");
+            Instance = this;
+            ModConfigHost.Initialize(Logger);
+            if (!legacyNumbers)
+            {
+                damageNumbers = new DamageNumbersModule();
+                damageNumbers.Initialize(this, Logger);
+            }
+            RegisterSettings();
+            harmony = new Harmony(Guid);
+            foreach (var type in typeof(Plugin).Assembly.GetTypes())
+            {
+                if (type.IsDefined(typeof(HarmonyPatch), false)
+                    && !(legacyMenu && BelongsToModule(type, typeof(ModConfigHost)))
+                    && !(legacyNumbers && BelongsToModule(type, typeof(DamageNumbersModule))))
+                {
+                    harmony.CreateClassProcessor(type).Patch();
+                }
+            }
+            Logger.LogInfo("Better SULFUR Experience loaded.");
+        }
+        catch (Exception error)
+        {
+            Logger.LogError(error);
+            enabled = false;
+            OnDestroy();
+        }
+    }
 
+    private bool LegacyPluginLoaded(string guid, string dll)
+    {
+        if (!Chainloader.PluginInfos.ContainsKey(guid))
+        {
+            return false;
+        }
+        Logger.LogWarning($"旧版 {dll} 已加载，已跳过对应内置补丁。请从 BepInEx/plugins 移除旧 DLL 并重启游戏。");
+        return true;
+    }
+
+    private void RegisterSettings()
+    {
         // 第一步：把所有配置项绑定到 BepInEx/config/local.sulfur.betterexperience.cfg
         ConfigEntry<bool> Enabled(string section, bool initial = true) => Config.Bind(section, "Enabled", initial);
         HealthBars = Enabled("Enemy Health");
@@ -135,7 +177,7 @@ public sealed class Plugin : BaseUnityPlugin
         };
         destroyShortcut = Config.Bind("Destroy Items", "Shortcut", inheritedModifier | MouseShortcutInput.GetButton(previousButton));
 
-        // 第二步：按模块分组注册到 SulfurModConfig 配置总台，玩家可在「选项 -> Mod 配置」里实时修改
+        // 第二步：按模块分组注册到内置配置总台，玩家可在「选项 -> Mod 配置」里实时修改
         AddGroup("health", L("Enemy Health", "敌人血量"), Toggle(HealthBars, "Show enemy health", "显示敌人血量"));
         AddGroup("kits", L("Repair Kit Reuse", "维修工具复用"), Toggle(ReuseKits, "Keep remaining repair points", "保留剩余维修值"));
         AddGroup("repair", L("Quick Equipment Repair", "快速维修已装备物品"), Toggle(QuickRepair, "Show in Ralph's dialogue", "在拉尔菲对话中显示"));
@@ -155,35 +197,55 @@ public sealed class Plugin : BaseUnityPlugin
             ModConfigOption.KeyboardBinding(transitionMarkerKey, L("Show Markers Key", "显示标记按键")));
         AddGroup("bulk-ammo", L("Bulk Ammo Hold", "弹药箱连购"),
             Toggle(HoldToBuyAmmo, "Hold left click to buy ammo", "长按左键连续购买子弹"));
-
-        // 第三步：扫描整个 BetterSulfur.dll，自动激活所有带 [HarmonyPatch] 标记的补丁类。
-        // 防坑：如果游戏更新导致某个方法签名变了、PatchAll 抛异常，立刻清理所有已挂补丁和菜单项，防止半残运行。
-        harmony = new Harmony(Guid);
-        try
-        {
-            harmony.PatchAll(typeof(Plugin).Assembly);
-            Logger.LogInfo("Better SULFUR Experience loaded.");
-        }
-        catch (Exception error)
-        {
-            harmony.UnpatchSelf();
-            foreach (var group in groups)
-            {
-                group.Dispose();
-            }
-            Logger.LogError(error);
-            enabled = false;
-        }
     }
 
     // Unity 生命周期：所有插件都完成 Awake 之后执行，此时 Chainloader.PluginInfos 已经收集齐全部已加载插件。
     private void Start()
     {
+        // 旧版 DLL 可能排在本插件之后加载，到 Start 再核对一次，撤回已由旧版接管的补丁。
+        if (!legacyMenu && LegacyPluginLoaded(ModConfigMenu.LegacyPluginGuid, "SulfurModConfig.dll"))
+        {
+            RemoveModulePatches(typeof(ModConfigHost));
+            ModConfigHost.Shutdown();
+        }
+        if (damageNumbers != null && LegacyPluginLoaded(DamageNumbersModule.LegacyPluginGuid, "SulfurDamageNumbers.dll"))
+        {
+            RemoveModulePatches(typeof(DamageNumbersModule));
+            damageNumbers.Dispose();
+            damageNumbers = null;
+        }
         legacyPickup = Chainloader.PluginInfos.Values.Any(plugin =>
             string.Equals(Path.GetFileName(plugin.Location), "自动拾取.dll", StringComparison.OrdinalIgnoreCase));
         if (legacyPickup)
         {
             Logger.LogInfo("J is reserved for the existing auto-pickup plugin.");
+        }
+    }
+
+    private static bool BelongsToModule(Type? type, Type module)
+    {
+        for (; type != null; type = type.DeclaringType)
+        {
+            if (type == module)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void RemoveModulePatches(Type module)
+    {
+        foreach (var original in harmony!.GetPatchedMethods().ToArray())
+        {
+            var patches = Harmony.GetPatchInfo(original);
+            foreach (var patch in patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers))
+            {
+                if (patch.owner == Guid && BelongsToModule(patch.PatchMethod.DeclaringType, module))
+                {
+                    harmony.Unpatch(original, patch.PatchMethod);
+                }
+            }
         }
     }
 
@@ -258,6 +320,7 @@ public sealed class Plugin : BaseUnityPlugin
     // Unity 生命周期：每帧执行，处理“转移点高亮热键”和“自动拾取开关热键”。
     private void Update()
     {
+        damageNumbers?.Update();
         var key = transitionMarkerKey.Value;
         var showMarkers = transitionMarkersEnabled.Value && key != Key.None
             && Keyboard.current?[key]?.wasPressedThisFrame == true;
@@ -305,6 +368,10 @@ public sealed class Plugin : BaseUnityPlugin
         Notify(pickupActive.Value ? Text("Auto pickup on", "自动拾取已开启") : Text("Auto pickup off", "自动拾取已关闭"));
     }
 
+    private void LateUpdate() => ModConfigHost.LateUpdate();
+
+    private void OnApplicationFocus(bool hasFocus) => ModConfigHost.OnApplicationFocus(hasFocus);
+
     // Unity IMGUI 绘制周期：每帧可能因布局/事件触发多次，只在真正重绘（Repaint）阶段画 HUD，省性能且防闪烁。
     private void OnGUI()
     {
@@ -312,6 +379,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             return;
         }
+        damageNumbers?.OnGUI();
         enemyHealth.Draw(HealthBars.Value);
         transitionMarkers.Draw(Game);
         var oxygenBounds = oxygenHud.Draw();
@@ -348,7 +416,13 @@ public sealed class Plugin : BaseUnityPlugin
         {
             group.Dispose();
         }
+        groups.Clear();
+        damageNumbers?.Dispose();
+        damageNumbers = null;
+        ModConfigHost.Shutdown();
         harmony?.UnpatchSelf();
+        harmony = null;
+        Instance = null!;
         transitionMarkers.Dispose();
     }
 

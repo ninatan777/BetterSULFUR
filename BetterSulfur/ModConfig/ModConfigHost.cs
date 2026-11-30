@@ -1,16 +1,16 @@
 /*
  * ============================================================================
- * 【模块导读】独立插件：Mod 配置总台渲染与即时保存引擎（SulfurModConfig v1.2.1）
+ * 【模块导读】内置模块：Mod 配置总台渲染与即时保存引擎（BetterSulfur v1.2.0）
  * ============================================================================
  * 负责功能：
- *   本插件把「Mod 配置」无缝融入游戏原版的「选项（OptionsScreen）」菜单里（标题画面与局内暂停均可用），
- *   让 BetterSulfur、SulfurDamageNumbers 以及未来任何第三方 Mod 共享同一个原版画风的配置页面：
+ *   本模块把「Mod 配置」无缝融入游戏原版的「选项（OptionsScreen）」菜单里（标题画面与局内暂停均可用），
+ *   让 主插件、伤害数字模块 以及未来任何第三方 Mod 共享同一个原版画风的配置页面：
  *   1. 在原版选项左侧分类栏末尾追加一个虚拟分类 `ModCategory (1000)`，显示为「Mod 配置 / Mod Config」。
  *   2. 切进「Mod 配置」时，临时用 ScriptableObject 拼出各 Mod 的分组标题（金色加粗）、开关、滑块、
  *      多选项和热键按钮行，交由原版 OptionsScreen 按原版样式排版，排完后立即撤回临时注册项不污染原版设置字典。
  *   3. 实现「修改即生效并自动写盘」（v0.11 移除了底部保存按钮）：任意改动先关自动保存、写入新值、
  *      触发对应 Mod 的 ReloadOptions() 回调、再手动 Save()；任一步报错则立刻回滚到旧值并提示“（保存失败）”。
- *   （本类声明为 `partial class Plugin`，热键录制相关代码拆分在同目录的 BindingCapture.cs 中。）
+ *   （本类声明为 `partial class ModConfigHost`，热键录制相关代码拆分在同目录的 BindingCapture.cs 中。）
  *
  * 切入的游戏原版点位：
  *   - OptionsScreen.SetupMenu（Postfix）：在左侧分类栏追加「Mod 配置」按钮
@@ -30,7 +30,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using I2.Loc;
@@ -40,11 +39,9 @@ using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-namespace SulfurModConfig;
+namespace BetterSulfur.ModConfig;
 
-[BepInPlugin(ModConfigMenu.PluginGuid, "SULFUR Mod Config", "1.2.1")]
-[BepInProcess("Sulfur.exe")]
-public sealed partial class Plugin : BaseUnityPlugin
+internal static partial class ModConfigHost
 {
     // 借用一个远超原版枚举范围的整数（1000）作为我们专属的「Mod 配置」分类 ID，不会与游戏原版分类冲突。
     private const PlayerSetting.SettingCategory ModCategory = (PlayerSetting.SettingCategory)1000;
@@ -52,31 +49,20 @@ public sealed partial class Plugin : BaseUnityPlugin
     private static readonly ConditionalWeakTable<OptionsScreen, Page> Pages = new();
     private static readonly ConditionalWeakTable<PlayerSetting, Setting> EditableRows = new();
     private static ManualLogSource log = null!;
-    private Harmony? harmony;
 
     private static bool Chinese => LocalizationManager.CurrentLanguageCode?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
     private static string Text(string english, string chinese) => Chinese ? chinese : english;
 
-    private void Awake()
-    {
-        log = Logger;
-        harmony = new Harmony(ModConfigMenu.PluginGuid);
-        try
-        {
-            harmony.PatchAll(typeof(Plugin).Assembly);
-            Logger.LogInfo("Mod Config registered with the title and pause Options menus.");
-        }
-        catch (Exception error)
-        {
-            harmony.UnpatchSelf();
-            Logger.LogError(error);
-        }
-    }
+    internal static void Initialize(ManualLogSource logger) => log = logger;
 
-    private void OnDestroy()
+    internal static void Shutdown()
     {
         FinishCapture();
-        harmony?.UnpatchSelf();
+        foreach (var entry in Pages)
+        {
+            entry.Value.RemoveRows();
+        }
+        Pages.Clear();
     }
 
     // Harmony 后置补丁：原版 OptionsScreen.SetupMenu() 生成完画质/音频/控制等左侧分类按钮后，
@@ -92,7 +78,7 @@ public sealed partial class Plugin : BaseUnityPlugin
                 return;
             }
 
-            var button = Instantiate(___optionsCategoryButtonPrefab, ___optionsCategoryMenu.transform)
+            var button = Object.Instantiate(___optionsCategoryButtonPrefab, ___optionsCategoryMenu.transform)
                 .GetComponent<OptionsScreenCategory>();
             button.SetToCategory(ModCategory);
             ___categoryObjects.Add(button);
@@ -431,7 +417,7 @@ public sealed partial class Plugin : BaseUnityPlugin
         private PlayerSetting AddRow(PlayerSetting.SettingType type, string label)
         {
             var row = ScriptableObject.CreateInstance<PlayerSetting>();
-            row.name = ModConfigMenu.PluginGuid + ".row." + rows.Count;
+            row.name = BetterSulfur.Plugin.Guid + ".row." + rows.Count;
             row.settingCategory = ModCategory;
             row.settingType = type;
             row.showInsideSession = true;

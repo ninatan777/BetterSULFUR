@@ -1,6 +1,6 @@
-# 更好的火湖体验 v0.19
+# 更好的火湖体验 v1.2.0
 
-适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。首次安装需要三个插件。已有 v0.13 的本机安装可以单独更新 `BetterSulfur.dll`。伤害数字沿用原插件的配置文件和当前字号。
+适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。现在只需安装 `BetterSulfur.dll`（v1.2.0）。伤害数字设置会从旧配置自动迁入 `local.sulfur.betterexperience.cfg`。
 
 ## 游戏内入口
 
@@ -31,4 +31,4 @@ dotnet build .\BetterSulfur -c Release
 dotnet build .\BetterSulfur -c Release "-p:SulfurGameDir=X:\SteamLibrary\steamapps\common\SULFUR"
 ```
 
-这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。配置自动保存需要 BetterSulfur `1.1.11`（自 `1.1.10` 起支持）和 SulfurModConfig `1.2.1`。验证情况见[开发清单](BACKLOG.md)和 [v0.18 开发记录](V0.18-RECORD.md)。
+这只会构建一个 `BetterSulfur.dll`。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。配置菜单在 `ModConfig/`，伤害数字在 `DamageNumbers/`。验证情况见[开发清单](BACKLOG.md)和 [v0.18 开发记录](V0.18-RECORD.md)。

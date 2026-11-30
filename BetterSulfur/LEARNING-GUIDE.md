@@ -9,7 +9,7 @@
 ## 目录
 
 1. [5 分钟看懂 Mod 是怎么在游戏里跑起来的](#1-5-分钟看懂-mod-是怎么在游戏里跑起来的)
-2. [项目全景地图（三插件协作 + 20 个文件速查表）](#2-项目全景地图三插件协作--20-个文件速查表)
+2. [项目全景地图（单插件架构 + 20 个文件速查表）](#2-项目全景地图单插件架构--20-个文件速查表)
 3. [高频「自己改参数」速查手册（改完 3 步编译进游戏）](#3-高频自己改参数速查手册改完-3-步编译进游戏)
 4. [由浅入深的源码阅读路线（4 阶通关）](#4-由浅入深的源码阅读路线4-阶通关)
 5. [常见问题 FAQ（改代码踩坑排查）](#5-常见问题-faq改代码踩坑排查)
@@ -25,18 +25,17 @@ SULFUR 是用 **Unity（Mono 运行时）** 开发的 C# 游戏。由于我们�
 - 游戏一启动，BepInEx 会扫描 `BepInEx\plugins\` 目录里的 `.dll` 文件，找到所有贴了 **`[BepInPlugin]`** 身份证的类，把它们逐个加载到游戏内存里。
 - 身份证怎么写？看 `BetterSulfur/Plugin.cs` 顶部：
   ```csharp
-  [BepInPlugin(Guid, "Better SULFUR Experience", "1.1.11")] // 唯一ID、名称、版本号
+  [BepInPlugin(Guid, "Better SULFUR Experience", "1.2.0")] // 唯一ID、名称、版本号
   [BepInProcess("Sulfur.exe")]                              // 只在火湖进程里生效
-  [BepInDependency(ModConfigMenu.PluginGuid, "1.2.1")]      // 硬依赖：必须先加载配置总台
-  [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")] // 硬依赖：先加载伤害数字
+
+
   public sealed class Plugin : BaseUnityPlugin
   ```
-  - **硬依赖**（默认）：少装了被依赖的插件，本插件会拒绝加载并在日志里报错提醒。
-  - **软依赖**（`SoftDependency`，见 `SulfurDamageNumbers/Plugin.cs`）：装了就联动，没装也能照常独立运行。
+  配置菜单和伤害数字都在这个入口下初始化。
 
 ### ② Harmony —— “不改原版 DLL 的无痕手术刀”
 - **Harmony** 可以在游戏运行到内存里之后，动态往游戏原版方法的前面、后面或结尾“插队”塞进我们自己的 C# 代码，而硬盘里的原版游戏文件纹丝不动。
-- 只需要在插件初始化时调一句 `harmony.PatchAll(typeof(Plugin).Assembly);`，Harmony 就会自动激活程序集里所有带 `[HarmonyPatch]` 的补丁类。
+- 主入口检查已加载的旧插件，再对需要启用的补丁类调用 `harmony.CreateClassProcessor(type).Patch()`。
 - 你在源码里最常看到的 **3 种插队方式**：
   | 补丁方法名 | 通俗理解 | 常见用途 | 项目里的典型例子 |
   | --- | --- | --- | --- |
@@ -57,34 +56,34 @@ SULFUR 是用 **Unity（Mono 运行时）** 开发的 C# 游戏。由于我们�
 1. **`Awake()`**：插件出生时立刻跑 1 次 → 绑定配置文件、向配置总台注册菜单、挂载 Harmony 补丁。
 2. **`Start()`**：所有插件都 `Awake()` 完之后跑 1 次 → 检测其他插件是否存在（比如检测旧版 `自动拾取.dll` 避免 J 键冲突）。
 3. **`Update()`**：游戏**每一帧**跑 1 次 → 监听键盘按键（按 `P` 标出口、按 `J` 切自动拾取）、推动长按连购计时器、更新伤害数字上浮时间。
-4. **`LateUpdate()`**：每帧在所有 `Update()` 之后跑 1 次 → 配置菜单热键录制器用它等按键松开再关弹窗。
+4. **`LateUpdate()`**：每帧在所有 `Update()` 之后运行，配置菜单等按键松开再关弹窗。`OnApplicationFocus(false)` 会在窗口失焦时取消录制。
 5. **`OnGUI()`**：Unity 旧版即时界面（IMGUI）每帧绘制回调 → 画敌人头顶血条、水下氧气槽、转移点图标、伤害飘字和底部提示横幅。
 6. **`OnDisable()` / `OnDestroy()`**：组件隐藏或插件卸载时跑 1 次 → 退订事件、卸载 Harmony 补丁、销毁自建贴图防止内存泄漏。
 
 ### ④ `ConfigEntry<T>` —— “自动读写磁盘的记事本”
 - 用 `Config.Bind("分组名", "键名", 默认值)` 声明的配置，会自动保存在游戏目录的 `BepInEx\config\<插件GUID>.cfg` 文本文件里。
-- 本项目搭配 `SulfurModConfig` 实现了**修改即生效、自动写盘、写盘失败自动回滚**，所以玩家在「选项 → Mod 配置」里改完不用点保存按钮，直接按 `Esc` 退出就会跨重启记住！
+- 内置配置菜单实现了**修改即生效、自动写盘、写盘失败自动回滚**，所以玩家在「选项 → Mod 配置」里改完不用点保存按钮，直接按 `Esc` 退出就会跨重启记住！
 
 ---
 
-## 2. 项目全景地图（三插件协作 + 20 个文件速查表）
+## 2. 项目全景地图（单插件架构 + 20 个文件速查表）
 
-### 三插件协作关系图
+### 单插件模块关系图
 
 ```mermaid
 flowchart TB
-    SMC["<b>SulfurModConfig</b> (v1.2.1)<br/>配置总台：向原版「选项」注入「Mod 配置」页<br/>提供滑块/开关/多选/热键录制与即时保存 API"]
+    SMC["<b>BetterSulfur.ModConfig</b> (内置)<br/>配置总台：向原版「选项」注入「Mod 配置」页<br/>提供滑块/开关/多选/热键录制与即时保存 API"]
 
-    SDN["<b>SulfurDamageNumbers</b> (v1.3.2)<br/>独立伤害飘字插件：14 种属性配色 + 暴击放大<br/>(软依赖 SulfurModConfig，没装总台也能跑)"]
+    SDN["<b>BetterSulfur.DamageNumbers</b> (内置)<br/>伤害飘字模块：14 种属性配色 + 暴击放大<br/>(迁移旧配置并注册菜单)"]
 
-    BS["<b>BetterSulfur</b> (v1.1.11 / BSv0.19)<br/>核心体验包：15 个文件涵盖战斗 HUD、自动拾取、<br/>容器快捷访问、扩容、快速维修、任务自动提取、弹药箱连购"]
+    BS["<b>BetterSulfur.dll</b> (v1.2.0 / BSv0.19)<br/>核心体验包涵盖战斗 HUD、自动拾取、<br/>容器快捷访问、扩容、快速维修、任务自动提取、弹药箱连购"]
 
-    SDN -- "软依赖：注册「伤害数字」滑块组" --> SMC
-    BS -- "硬依赖：注册 10 个功能设置分组" --> SMC
-    BS -- "硬依赖：保证全套体验包一起加载" --> SDN
+    SDN -- "注册「伤害数字」滑块组" --> SMC
+    BS -- "注册 10 个功能设置分组" --> SMC
+    BS -- "由主插件统一调度" --> SDN
 ```
 
-> **提示**：由于 `BetterSulfur.csproj` 通过 `<ProjectReference>` 引用了另外两个项目，你平时只需要执行一次 `dotnet build BetterSulfur -c Release`，就会**一口气把三个插件的 DLL 全都编出来**！
+> **提示**：`BetterSulfur.csproj` 中的配置与伤害数字模块都编进同一个程序集，执行 `dotnet build BetterSulfur -c Release` 只会生成 `BetterSulfur.dll`。
 
 ### 全部 20 个 `.cs` 文件速查表
 
@@ -108,17 +107,17 @@ flowchart TB
 | `StashExpansion.cs` | 572 → 660 | **v0.11** 11 种容器共 13 网格独立向下扩容（3000 金币/+2 行）+ 滚轮裁剪视口 | `ShopKeeper`、`ItemGrid`、`ServiceStation`、`StashViewport` |
 | `StashExpansionArtwork.cs` | 68 → 94 | **v0.11** 运行期 CPU 像素合成 128×128 容器图 + 右下角蓝色扩容箭头角标 | 内嵌 PNG 资源、`Texture2D` 混合 |
 
-#### B. `SulfurDamageNumbers/`（独立伤害飘字插件，1 个文件）
+#### B. `BetterSulfur/DamageNumbers/`（内置伤害数字模块）
 
 | 文件名 | 代码行数（原 → 含注释） | 负责功能与对应版本 | 切入的游戏界面 / 系统 |
 | --- | :---: | --- | --- |
-| `Plugin.cs` | 377 → 447 | **v0.11** 14 种元素伤害配色、暴击 115%/属性 85% 字号、镜头平面防重叠排布 | `Unit.ReceiveDamage`、`onDamageRecieved`、`OnGUI` |
+| `DamageNumbersModule.cs` | — | **v0.11** 14 种元素伤害配色、暴击 115%/属性 85% 字号、镜头平面防重叠排布 | `Unit.ReceiveDamage`、`onDamageRecieved`、`OnGUI` |
 
-#### C. `SulfurModConfig/`（独立配置总台插件，4 个文件）
+#### C. `BetterSulfur/ModConfig/`（内置配置总台模块，4 个文件）
 
 | 文件名 | 代码行数（原 → 含注释） | 负责功能与对应版本 | 切入的游戏界面 / 系统 |
 | --- | :---: | --- | --- |
-| `Plugin.cs` | 439 → 503 | **v0.11** 向原版「选项」注入「Mod 配置」分类页、即时自动保存与失败回滚 | `OptionsScreen`、`OptionsScreenOption` |
+| `ModConfigHost.cs` | — | **v0.11** 向原版「选项」注入「Mod 配置」分类页、即时自动保存与失败回滚 | `OptionsScreen`、`OptionsScreenOption` |
 | `ModConfigMenu.cs` | 191 → 230 | 供其他 Mod 调用的配置注册公共 SDK（滑块/开关/多选/热键/局内会话项） | 纯 C# 公共 API |
 | `BindingCapture.cs` | 184 → 221 | 复用原版重绑弹窗录制单键盘键或“修饰键 + 鼠标键”，录制期间拦截 ESC | `OptionsScreen.HandleCancel`、`InputSystem.onEvent` |
 | `MouseShortcut.cs` | 63 → 85 | `[Flags]` 鼠标组合快捷键位掩码定义与中/英文文案格式化 | `UnityEngine.InputSystem`、`EventSystems` |
@@ -134,9 +133,9 @@ flowchart TB
 ---
 
 ### 3.1 伤害数字：配色、属性/暴击字号倍率、基础字号范围
-- **文件**：`SulfurDamageNumbers/Plugin.cs`
+- **文件**：`BetterSulfur/DamageNumbers/DamageNumbersModule.cs`
 
-1. **改字号范围与三大字号倍率（第 60～70 行）**：
+1. **改字号范围与三大字号倍率（类顶部的常量）**：
    ```csharp
    private const int MinimumFontSize = 8;           // 菜单滑块最小基础字号（像素）
    private const int MaximumFontSize = 160;         // 菜单滑块最大基础字号（像素）
@@ -146,9 +145,9 @@ flowchart TB
    private static readonly Color CriticalColor = new(1f, 0.86f, 0.38f); // 暴击金黄色（RGB 0~1）
    ```
    - **怎么改示例**：希望暴击更炸裂、属性附伤不要太小？把 `TypedDamageSizePercent` 改成 `95`，`CriticalSizePercent` 改成 `135`。
-   - **默认基础字号**在第 97 行：`fontSize = Config.Bind("Damage Numbers", "Font Size", 26, ...)`（注：如果游戏内已经调过滑块，配置文件会覆盖这个默认值，直接在游戏里「选项 → Mod 配置」拉滑块更快！）。
+   - **默认基础字号**在 `BindOptions` 中：`fontSize = Bind("Font Size", 26, ...)`（注：如果游戏内已经调过滑块，配置文件会覆盖这个默认值，直接在游戏里「选项 → Mod 配置」拉滑块更快！）。
 
-2. **改 14 种属性伤害的颜色色号（`GetDamageAppearance`，第 315～328 行）**：
+2. **改 14 种属性伤害的颜色色号（`GetDamageAppearance`）**：
    ```csharp
    DamageTypes.Electric  => new Color32(255, 255,  41, 255), // 电击：亮黄
    DamageTypes.Explosive => new Color32(255, 156,  66, 255), // 爆炸：橙黄
@@ -268,7 +267,7 @@ flowchart TB
 | 敌人血量数字字号 | `BetterSulfur/CombatAndPickup.cs` | `fontSize = 14`（第 203 行） | `14` 像素 | 4K 屏觉得数字小可改到 `18` 或 `20` |
 | 拉尔菲快速维修费用倍率 | `BetterSulfur/RalphServices.cs` | `item.PriceBase * 0.2f * ...`（第 295 行） | `0.2f`（原版费率） | 改成 `0.1f` 相当于拉尔菲给你打 5 折 |
 | 左侧容器标签栏宽度/滚轮速度 | `BetterSulfur/StorageTabBar.cs` | `TabWidth`（第 36 行）/`scrollSensitivity`（第 103 行） | `52f` 像素 / `30f` | 改宽图标更大；滚轮速度调大滑得更快 |
-| 屏幕底部通知停留时长 | `BetterSulfur/Plugin.cs` | `noticeUntil = Time.unscaledTime + 2.5f;`（第 253 行） | `2.5f` 秒 | 改成 `1.5f` 提示消失更干脆 |
+| 屏幕底部通知停留时长 | `BetterSulfur/Plugin.cs` | `noticeUntil = Time.unscaledTime + 2.5f;`（`Notify` 方法） | `2.5f` 秒 | 改成 `1.5f` 提示消失更干脆 |
 
 ---
 
@@ -278,7 +277,7 @@ flowchart TB
 >
 > 如果改坏了想还原回稳定版本，游戏根目录下的 `install-backup` 文件夹里保留了安装备份，把里面的 DLL 拷回 `BepInEx\plugins\` 即可恢复。
 
-#### 第 1 步：编译 Release 版本（一次编出全部 3 个 DLL）
+#### 第 1 步：编译 Release 版本（构建单个插件 DLL）
 
 打开 **PowerShell**，进入源码仓库目录：
 
@@ -292,27 +291,24 @@ flowchart TB
   ```
   *(把 `D:\Game\Steam\steamapps\common\SULFUR` 换成你电脑上真实的 `Sulfur.exe` 所在目录)*
 
-看到 `0 个警告`、`0 个错误` 即编译成功！生成的 **3 个成品 DLL** 位置如下：
+看到 `0 个警告`、`0 个错误` 即编译成功！生成的唯一插件 DLL 位置如下：
 - `BetterSulfur\bin\Release\netstandard2.1\BetterSulfur.dll`
-- `SulfurDamageNumbers\bin\Release\netstandard2.1\SulfurDamageNumbers.dll`
-- `SulfurModConfig\bin\Release\netstandard2.1\SulfurModConfig.dll`
 
-#### 第 2 步：把 3 个 DLL 复制到游戏的 `BepInEx\plugins\`
+#### 第 2 步：复制单个 DLL 到游戏的 `BepInEx\plugins\`
 
-在同一个 PowerShell 窗口里直接复制运行下面 4 行（记得把 `$GameDir` 改成你的游戏路径）：
+在同一个 PowerShell 窗口里运行下面的命令（记得把 `$GameDir` 改成你的游戏路径）：
 
 ```powershell
 $GameDir = "D:\Game\Steam\steamapps\common\SULFUR"
+New-Item -ItemType Directory -Force "$GameDir\BepInEx\plugins\BetterSulfur" | Out-Null
 Copy-Item ".\BetterSulfur\bin\Release\netstandard2.1\BetterSulfur.dll" "$GameDir\BepInEx\plugins\BetterSulfur\BetterSulfur.dll" -Force
-Copy-Item ".\SulfurDamageNumbers\bin\Release\netstandard2.1\SulfurDamageNumbers.dll" "$GameDir\BepInEx\plugins\SulfurDamageNumbers\SulfurDamageNumbers.dll" -Force
-Copy-Item ".\SulfurModConfig\bin\Release\netstandard2.1\SulfurModConfig.dll" "$GameDir\BepInEx\plugins\SulfurModConfig\SulfurModConfig.dll" -Force
 ```
 
-*(如果只改了 `BetterSulfur/` 下的文件，其实只复制第 1 个 `BetterSulfur.dll` 就够了；三个一起复制最省心，不会漏！)*
+升级时先备份旧版三个 DLL 到插件目录之外，再移除插件目录中的 `SulfurModConfig.dll` 和 `SulfurDamageNumbers.dll`。保留旧 `.cfg`，首次启动时会迁移五项伤害数字设置。
 
 #### 第 3 步：启动游戏并确认生效
 
-从 Steam 启动 SULFUR，直接进游戏测试刚才改的参数（或者打开 `BepInEx\LogOutput.log` 确认三行 `Loading [...]` 均正常加载且没有红字报错）。
+从 Steam 启动 SULFUR，直接进游戏测试刚才改的参数（或者打开 `BepInEx\LogOutput.log` 确认 `Loading [Better SULFUR Experience 1.2.0]` 正常加载且没有红字报错）。
 
 ---
 
@@ -335,12 +331,12 @@ Copy-Item ".\SulfurModConfig\bin\Release\netstandard2.1\SulfurModConfig.dll" "$G
 5. **`BetterSulfur/CombatAndPickup.cs`** → 看懂自动拾取为什么倒序遍历列表，以及敌人血条如何用 `Physics.Linecast` 做墙体遮挡。
 6. **`BetterSulfur/BulkAmmoHold.cs`** → 强烈推荐细读 `BulkAmmoHoldTimer` 的**同帧防双击窗口**设计，非常经典的事件流防坑案例！
 7. **`BetterSulfur/TransitionMarkers.cs`** → 看懂 3D 目标在摄像机背后时（`screen.z <= 0`）怎么用向量点积算出准确的屏幕边缘箭头方向。
-8. **`SulfurDamageNumbers/Plugin.cs`** → 看懂软依赖为什么要用 `[MethodImpl(MethodImplOptions.NoInlining)]`，以及 `FindDisplayPosition` 怎么避免霰弹枪伤害数字叠在一起。
+8. **`BetterSulfur/DamageNumbers/DamageNumbersModule.cs`** → 看懂配置迁移，以及 `FindDisplayPosition` 怎么避免霰弹枪伤害数字叠在一起。
 
 ### 第 3 阶：插件总入口与配置菜单架构
 目标：打通全局视角，知道各个模块怎么被组织、配置怎么落盘。
-9. **`BetterSulfur/Plugin.cs`** → 看总司令部如何一次性绑定 14 项配置、注册 10 个分组、在 `OnGUI` 里自动让提示条躲开氧气槽、以及 `WriteSave()` 的安全写盘封装。
-10. **`SulfurModConfig/ModConfigMenu.cs`** + **`SulfurModConfig/Plugin.cs`** → 看配置总台如何“借壳”往原版 `OptionsScreen` 塞临时 `ScriptableObject` 行，并在 `Finalizer` 里擦干净痕迹，实现修改即自动保存与异常回滚。
+9. **`BetterSulfur/Plugin.cs`** → 看总司令部如何绑定 BetterSulfur 配置、注册伤害数字和其余 10 个分组、在 `OnGUI` 里自动让提示条躲开氧气槽、以及 `WriteSave()` 的安全写盘封装。
+10. **`BetterSulfur/ModConfig/ModConfigMenu.cs`** + **`BetterSulfur/ModConfig/ModConfigHost.cs`** → 看配置总台如何“借壳”往原版 `OptionsScreen` 塞临时 `ScriptableObject` 行，并在 `Finalizer` 里擦干净痕迹，实现修改即自动保存与异常回滚。
     - *(顺带浏览同目录的 `BindingCapture.cs` 和 `MouseShortcut.cs`，了解底层 `InputSystem.onEvent` 热键录制与 `[Flags]` 位掩码。)*
 
 ### 第 4 阶：进阶系统与硬核工程防坑
@@ -363,11 +359,9 @@ Copy-Item ".\SulfurModConfig\bin\Release\netstandard2.1\SulfurModConfig.dll" "$G
 ### Q2：编译成功了也复制了，进游戏发现没变化怎么查？
 按顺序排查这 4 点：
 1. **检查 `BepInEx\LogOutput.log`**（位于游戏目录的 `BepInEx` 文件夹里）：
-   - 先搜 `Loading [`，确认能看到以下三行：
+   - 先搜 `Loading [`，确认能看到下面这行：
      ```text
-     Loading [SULFUR Mod Config 1.2.1]
-     Loading [SULFUR Damage Numbers 1.3.2]
-     Loading [Better SULFUR Experience 1.1.11]
+     Loading [Better SULFUR Experience 1.2.0]
      ```
    - 再搜 `[Error` 或 `Exception`，如果有报错信息，通常能一眼看到是哪个文件哪一行出的问题。
 2. **确认没有重复放了两份 DLL**：在 `BepInEx\plugins\` 下全局搜索 `BetterSulfur.dll`，必须**只存在一份**！如果以前建了 `BetterSulfur_old` 文件夹留在 `plugins` 里，BepInEx 会加载冲突。

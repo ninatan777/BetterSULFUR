@@ -1,12 +1,12 @@
 /*
  * ============================================================================
- * 【模块导读】「修饰键 + 鼠标键」组合快捷键位掩码工具（SulfurModConfig 公共类型）
+ * 【模块导读】「修饰键 + 鼠标键」组合快捷键位掩码工具（BetterSulfur.ModConfig 公共类型）
  * ============================================================================
  * 负责功能：
  *   用 C# 的 `[Flags]` 位标志枚举 `MouseShortcut`，把“Ctrl / Alt / Shift 任意组合 + 鼠标左/右/中键”
  *   压缩成一个可被 BepInEx ConfigEntry 直接读写保存的枚举值（例如 `Alt | Left` 存成配置文本 `Left, Alt`），
  *   并提供从实时键盘/鼠标事件提取位掩码、以及格式化中/英文展示名（如 `Alt + 左键`）的工具方法。
- *   被 BetterSulfur/Plugin.cs（背包销毁物品快捷键）和 SulfurModConfig/BindingCapture.cs 共用。
+ *   被 BetterSulfur/Plugin.cs（背包销毁物品快捷键）和 BetterSulfur/ModConfig/BindingCapture.cs 共用。
  *
  * 切入的游戏原版点位：
  *   本文件为纯 C# 数据结构与辅助方法，无 Harmony 补丁。
@@ -20,7 +20,7 @@ using System.Collections.Generic;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
-namespace SulfurModConfig;
+namespace BetterSulfur.ModConfig;
 
 // 位标志枚举：每一项都是 2 的幂（1, 2, 4, 8, 16, 32），可以用按位或 `|` 自由拼装成组合键，
 // 例如 `MouseShortcut.Ctrl | MouseShortcut.Shift | MouseShortcut.Right`。

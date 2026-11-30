@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * 【模块导读】独立插件：伤害飘字显示（SulfurDamageNumbers v1.3.2 / v0.11 配色字号优化）
+ * 【模块导读】内置模块：伤害飘字显示（BetterSulfur v1.2.0 / v0.11 配色字号优化）
  * ============================================================================
  * 负责功能：
  *   玩家攻击敌人时，在命中位置附近弹出带阴影的飘字伤害数字并向上淡出：
@@ -9,11 +9,11 @@
  *   2. 暴击时字号固定放大为 115%，属性暴击额外在末尾加上金黄色感叹号 `!`；
  *      非暴击的属性附伤字号固定缩小为 85%，避免枪油/附魔小字抢走主伤害的视觉焦点；
  *   3. 内置“镜头平面防重叠排布算法”，霰弹枪一枪多弹片命中时自动错开，不挤成一团；
- *   4. 软依赖配置总台 SulfurModConfig：装了总台就能在游戏「选项 -> Mod 配置」里实时拉滑块改大小/时长/上浮速度/散开距离，
- *      没装总台也能照常独立运行（读 BepInEx 配置文件）。
+ *   4. 通过内置配置总台注册「伤害数字」分组，在「选项 -> Mod 配置」里实时拉滑块改大小、时长、上浮速度和散开距离。
+ *      第一次升级时从旧插件的配置文件接续这些设置，以后都保存在 BetterSulfur 的配置文件里。
  *
  * 切入的游戏原版点位：
- *   - Unit.ReceiveDamage(float, DamageSourceData, Hitmesh.Data, Vector3?)（手动挂接 Prefix）
+ *   - Unit.ReceiveDamage(float, DamageSourceData, Hitmesh.Data, Vector3?)（主插件按冲突检测结果挂接 Prefix）
  *     当任意 NPC 即将受击时，给该 NPC 订阅一次原版事件 `unit.onDamageRecieved`，
  *     真正扣完血并算完抗性/暴击后，再由事件回调 ShowDamage 弹出最终实际伤害数字。
  *
@@ -31,30 +31,26 @@
  */
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
-using BepInEx.Bootstrap;
+using BepInEx.Logging;
 using HarmonyLib;
 using PerfectRandom.Sulfur.Core;
 using PerfectRandom.Sulfur.Core.Stats;
 using PerfectRandom.Sulfur.Core.Units;
-using SulfurModConfig;
+using BetterSulfur.ModConfig;
 using UnityEngine;
 
-namespace SulfurDamageNumbers;
+namespace BetterSulfur.DamageNumbers;
 
-// 注意 DependencyFlags.SoftDependency（软依赖）：
-// 如果玩家装了 SulfurModConfig，BepInEx 会确保先加载总台；即使没装总台，本插件也不会报错，照常启动。
-[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-[BepInProcess("Sulfur.exe")]
-[BepInDependency(ModConfigGuid, BepInDependency.DependencyFlags.SoftDependency)]
-public sealed class Plugin : BaseUnityPlugin
+internal sealed class DamageNumbersModule : IDisposable
 {
-    public const string PluginGuid = "local.sulfur.damagenumbers";
-    public const string PluginName = "SULFUR Damage Numbers";
-    public const string PluginVersion = "1.3.2";
-    private const string ModConfigGuid = "local.sulfur.modconfig";
+    internal const string LegacyPluginGuid = "local.sulfur.damagenumbers";
+    private const string Section = "Damage Numbers";
 
     // ====== 常见可调常量（字号范围、散开距离范围、防重叠尝试次数、三种字号倍率） ======
     private const int MinimumFontSize = 8;           // 菜单滑块允许的最小基础字号（像素）
@@ -73,7 +69,7 @@ public sealed class Plugin : BaseUnityPlugin
     private static readonly ConditionalWeakTable<Unit, DamageReceiptListener> DamageListeners = new();
     // 当前正在屏幕上漂浮的所有伤害数字队列
     private static readonly List<DamageNumber> ActiveNumbers = new();
-    private static Plugin? instance;
+    private static DamageNumbersModule? instance;
 
     // BepInEx 持久化配置项与对应的运行期缓存（避免在 OnGUI 热点循环里反复读取 ConfigEntry 属性）
     private ConfigEntry<int> fontSize = null!;
@@ -87,60 +83,107 @@ public sealed class Plugin : BaseUnityPlugin
     private float activeLifetime;
     private float activeRiseSpeed;
     private float activeHitSpread;
-    private Harmony? harmony;
+    private ManualLogSource log = null!;
     private GUIStyle? textStyle;
 
-    private void Awake()
+    internal void Initialize(Plugin owner, ManualLogSource logger)
     {
-        // 第一步：绑定 5 项持久化配置及各自的合法范围
-        showDamageNumbers = Config.Bind("Damage Numbers", "Enabled", true);
-        fontSize = Config.Bind("Damage Numbers", "Font Size", 26,
-            new ConfigDescription("Screen-space font size for damage numbers.", new AcceptableValueRange<int>(MinimumFontSize, MaximumFontSize)));
-        lifetime = Config.Bind("Damage Numbers", "Lifetime Seconds", 0.9f,
-            new ConfigDescription("How long each number stays visible.", new AcceptableValueRange<float>(0.25f, 3f)));
-        riseSpeed = Config.Bind("Damage Numbers", "Rise Speed", 0.75f,
-            new ConfigDescription("World-space rise speed in units per second.", new AcceptableValueRange<float>(0.1f, 3f)));
-        hitSpread = Config.Bind("Damage Numbers", "Hit Spread", 0.7f,
-            new ConfigDescription("Maximum random distance from the hit point, in world units.", new AcceptableValueRange<float>(MinimumHitSpread, MaximumHitSpread)));
-
-        // 第二步：先用反射检查目标方法 Unit.ReceiveDamage 和事件字段 onDamageRecieved 签名是否仍与当前游戏版本匹配；
-        // 这样未来游戏大更新改名时只会安全打印警告并跳过，不会让整个游戏崩溃。
-        var receiveDamage = AccessTools.Method(typeof(Unit), "ReceiveDamage", new[]
-        {
-            typeof(float),
-            typeof(DamageSourceData),
-            typeof(Hitmesh.Data),
-            typeof(Vector3?)
-        });
-        var damageReceived = AccessTools.DeclaredField(typeof(Unit), "onDamageRecieved");
-        if (receiveDamage == null || receiveDamage.ReturnType != typeof(bool)
-            || damageReceived == null || damageReceived.FieldType != typeof(Unit.OnDamageRecieved))
-        {
-            Logger.LogWarning("The damage event has changed. Damage numbers were not enabled.");
-            return;
-        }
-
-        // 第三步：手动给 Unit.ReceiveDamage 挂上 Prefix 补丁 WatchNpcDamage
+        log = logger;
+        MigrateLegacyConfigIfNeeded(owner.Config, Path.Combine(Paths.ConfigPath, LegacyPluginGuid + ".cfg"), log.LogInfo);
+        BindOptions(owner.Config);
         instance = this;
-        harmony = new Harmony(PluginGuid);
-        harmony.Patch(receiveDamage, prefix: new HarmonyMethod(typeof(Plugin), nameof(WatchNpcDamage)));
         ReloadOptions();
-
-        // 第四步：仅当配置总台插件已加载时才调用 RegisterOptions() 注册可视化滑块菜单
-        if (Chainloader.PluginInfos.ContainsKey(ModConfigGuid))
-        {
-            RegisterOptions();
-        }
-        Logger.LogInfo("Watching enemy damage events for floating damage numbers.");
+        RegisterOptions(owner);
     }
 
-    // 防坑要点：[MethodImpl(MethodImplOptions.NoInlining)] 禁止 JIT 编译器把这个方法内联到 Awake() 里！
-    // 因为本方法内部引用了 SulfurModConfig 的类型，如果内联进 Awake()，在没装 SulfurModConfig 时
-    // 刚进入 Awake() 就会因找不到 SulfurModConfig.dll 而抛 FileNotFoundException。
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void RegisterOptions()
+    // 一定要先看节标题：Bind 会写入默认配置，一旦写入就分不清玩家是否已经改过新版设置。
+    internal static bool MigrateLegacyConfigIfNeeded(ConfigFile targetConfig, string legacyConfigPath, Action<string>? logInfo = null)
     {
-        menuRegistration = ModConfigMenu.Register(this, new ModConfigLabel("Damage Numbers", "伤害数字"), ReloadOptions,
+        static bool HasSection(string path) => File.Exists(path)
+            && File.ReadLines(path).Any(line => line.Trim() == "[" + Section + "]");
+
+        if (HasSection(targetConfig.ConfigFilePath))
+        {
+            return false;
+        }
+
+        // 用同一套默认值和滑块范围读取旧文件。关掉自动保存后，越界值只在内存里钳制。
+        var source = new DamageNumbersModule();
+        try
+        {
+            if (!HasSection(legacyConfigPath))
+            {
+                return false;
+            }
+            source.BindOptions(new ConfigFile(legacyConfigPath, false) { SaveOnConfigSet = false });
+        }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+        {
+            logInfo?.Invoke("无法读取旧版伤害数字配置：" + error.Message);
+            return false;
+        }
+
+        var autoSave = targetConfig.SaveOnConfigSet;
+        targetConfig.SaveOnConfigSet = false;
+        try
+        {
+            var migrated = new DamageNumbersModule();
+            migrated.BindOptions(targetConfig);
+            migrated.showDamageNumbers.Value = source.showDamageNumbers.Value;
+            migrated.fontSize.Value = source.fontSize.Value;
+            migrated.lifetime.Value = source.lifetime.Value;
+            migrated.riseSpeed.Value = source.riseSpeed.Value;
+            migrated.hitSpread.Value = source.hitSpread.Value;
+            targetConfig.Save();
+            logInfo?.Invoke("已将旧版伤害数字设置迁入 " + targetConfig.ConfigFilePath);
+            return true;
+        }
+        finally
+        {
+            targetConfig.SaveOnConfigSet = autoSave;
+        }
+    }
+
+    private void BindOptions(ConfigFile config)
+    {
+        ConfigEntry<T> Bind<T>(string key, T initial, ConfigDescription? description = null)
+            => config.Bind(Section, key, initial, description);
+
+        showDamageNumbers = Bind("Enabled", true);
+        fontSize = Bind("Font Size", 26,
+            new ConfigDescription("Screen-space font size for damage numbers.", new AcceptableValueRange<int>(MinimumFontSize, MaximumFontSize)));
+        lifetime = Bind("Lifetime Seconds", 0.9f,
+            new ConfigDescription("How long each number stays visible.", new AcceptableValueRange<float>(0.25f, 3f)));
+        riseSpeed = Bind("Rise Speed", 0.75f,
+            new ConfigDescription("World-space rise speed in units per second.", new AcceptableValueRange<float>(0.1f, 3f)));
+        hitSpread = Bind("Hit Spread", 0.7f,
+            new ConfigDescription("Maximum random distance from the hit point, in world units.", new AcceptableValueRange<float>(MinimumHitSpread, MaximumHitSpread)));
+    }
+
+    // 原版签名和事件类型一起核对；未来游戏更新时可以单独停用飘字，其余补丁仍可运行。
+    [HarmonyPatch]
+    private static class ReceiveDamagePatch
+    {
+        private static MethodBase? TargetMethod() => AccessTools.DeclaredMethod(typeof(Unit), "ReceiveDamage",
+            new[] { typeof(float), typeof(DamageSourceData), typeof(Hitmesh.Data), typeof(Vector3?) });
+
+        private static bool Prepare()
+        {
+            var compatible = TargetMethod() is MethodInfo method && method.ReturnType == typeof(bool)
+                && AccessTools.DeclaredField(typeof(Unit), "onDamageRecieved")?.FieldType == typeof(Unit.OnDamageRecieved);
+            if (!compatible)
+            {
+                instance?.log.LogWarning("The damage event has changed. Damage numbers were not enabled.");
+            }
+            return compatible;
+        }
+
+        private static void Prefix(Unit __instance) => WatchNpcDamage(__instance);
+    }
+
+    private void RegisterOptions(Plugin owner)
+    {
+        menuRegistration = ModConfigMenu.RegisterGroup(owner, "damage-numbers", new ModConfigLabel("Damage Numbers", "伤害数字"), ReloadOptions,
             ModConfigOption.Toggle(showDamageNumbers, new ModConfigLabel("Show damage numbers", "显示伤害数字")),
             ModConfigOption.Slider(fontSize, new ModConfigLabel("Font Size", "数字大小"), MinimumFontSize, MaximumFontSize),
             ModConfigOption.Slider(lifetime, new ModConfigLabel("Lifetime (s)", "显示时长（秒）"), 0.25f, 3f, 0.05f),
@@ -160,19 +203,23 @@ public sealed class Plugin : BaseUnityPlugin
         activeLifetime = lifetime.Value;
         activeRiseSpeed = riseSpeed.Value;
         activeHitSpread = hitSpread.Value;
-        Logger.LogInfo($"Damage number options applied: size={activeFontSize}, lifetime={activeLifetime}, rise speed={activeRiseSpeed}, hit spread={activeHitSpread}");
+        log.LogInfo($"Damage number options applied: size={activeFontSize}, lifetime={activeLifetime}, rise speed={activeRiseSpeed}, hit spread={activeHitSpread}");
     }
 
-    private void OnDestroy()
+    public void Dispose()
     {
         menuRegistration?.Dispose();
-        harmony?.UnpatchSelf();
+        foreach (var entry in DamageListeners)
+        {
+            entry.Key.onDamageRecieved -= ShowDamage;
+        }
+        DamageListeners.Clear();
         ActiveNumbers.Clear();
         instance = null;
     }
 
     // 每帧推进所有飘字的存活时间（使用不受慢动作影响的 unscaledDeltaTime），超时的倒序移除。
-    private void Update()
+    internal void Update()
     {
         for (var i = ActiveNumbers.Count - 1; i >= 0; i--)
         {
@@ -186,7 +233,7 @@ public sealed class Plugin : BaseUnityPlugin
     }
 
     // 每帧把 3D 世界坐标中正在上浮的数字投影到 2D 屏幕并绘制（透明度随剩余时间线性淡出）。
-    private void OnGUI()
+    internal void OnGUI()
     {
         if (ActiveNumbers.Count == 0)
         {

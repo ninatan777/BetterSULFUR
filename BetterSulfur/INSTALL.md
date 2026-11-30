@@ -1,6 +1,6 @@
-# 《更好的火湖体验》v0.19 快速安装教程
+# 《更好的火湖体验》v1.2.0 快速安装教程
 
-适用于 Steam 版 SULFUR、Windows 64 位、Unity Mono。此 Mod 版本已在 SULFUR 1.0.7 和 BepInEx 5.4.23.5 上加载验证。首次安装可使用包内的官方 BepInEx 5.4.23.6。
+适用于 Steam 版 SULFUR、Windows 64 位、Unity Mono。所需加载器为 BepInEx 5（Windows x64 Mono）。首次安装可使用包内的官方 BepInEx 5.4.23.6。
 
 ## 1. 打开游戏目录
 
@@ -13,9 +13,9 @@
 
 ### 游戏已经能通过 BepInEx 加载 Mod
 
-把安装包里的 `BepInEx` 文件夹拖到游戏目录，确认合并文件夹。升级时，覆盖同名的三份 DLL。已有的 BepInEx 加载器和 Mod 配置会保留。
+退出游戏，将三个旧 DLL 备份到 `BepInEx\plugins` 以外。将新版 `BetterSulfur.dll` 放入 `BepInEx\plugins\BetterSulfur\`，移除旧的 `SulfurModConfig.dll` 和 `SulfurDamageNumbers.dll`。保留 `BepInEx\config\local.sulfur.damagenumbers.cfg`；首次启动时，若主配置中尚无 `[Damage Numbers]` 节，插件会自动迁入五项旧设置。
 
-早期手动安装可能把同一插件放在 `BepInEx\plugins` 的其他子目录。检查下文列出的三个 DLL 名称，每个只保留一份。要留旧版备份，请移到 `BepInEx\plugins` 之外。
+早期手动安装可能把同一插件放在 `BepInEx\plugins` 的其他子目录。插件目录中只需保留一个 `BetterSulfur.dll`。要留旧版备份，请移到 `BepInEx\plugins` 之外。
 
 ### 首次安装 BepInEx
 
@@ -35,20 +35,16 @@ SULFUR/
     core/
     plugins/
       BetterSulfur/BetterSulfur.dll
-      SulfurModConfig/SulfurModConfig.dll
-      SulfurDamageNumbers/SulfurDamageNumbers.dll
 ```
 
 ## 3. 启动并确认
 
 1. 从 Steam 启动游戏，到标题画面后打开「选项」。
 2. 在左侧找到「Mod 配置」。进入存档后，暂停菜单的「选项」也有同一个入口。
-3. 在游戏目录的 `BepInEx\LogOutput.log` 搜索以下三条加载记录。
+3. 在游戏目录的 `BepInEx\LogOutput.log` 搜索以下加载记录。
 
 ```text
-Loading [SULFUR Mod Config 1.2.1]
-Loading [SULFUR Damage Numbers 1.3.2]
-Loading [Better SULFUR Experience 1.1.11]
+Loading [Better SULFUR Experience 1.2.0]
 ```
 
 ## 4. 游戏内设置
@@ -66,13 +62,13 @@ Loading [Better SULFUR Experience 1.1.11]
 ## 5. 常见安装问题
 
 **游戏根目录里有 ZIP，但菜单里没有「Mod 配置」**  
-先解压，再按第 2 节合并文件夹。检查 `BetterSulfur.dll` 的实际路径是否为 `BepInEx\plugins\BetterSulfur\BetterSulfur.dll`。同样检查另外两个 DLL，留意多套了一层安装包文件夹的情况。
+先解压，再按第 2 节安装 DLL。检查 `BetterSulfur.dll` 的实际路径是否为 `BepInEx\plugins\BetterSulfur\BetterSulfur.dll`。留意多套了一层安装包文件夹的情况。
 
 **没有生成 `BepInEx\LogOutput.log`**  
 检查 `winhttp.dll`、`doorstop_config.ini` 是否和 `Sulfur.exe` 同级，以及 `BepInEx\core\BepInEx.Preloader.dll` 是否存在。用 Steam 重新启动后再查看日志。
 
 **日志出现缺少依赖或找到重复插件**  
-在 `BepInEx\plugins` 下搜索三个 DLL 的名称。使用本包提供的版本，并确保每个插件只加载一份。
+在 `BepInEx\plugins` 下搜索旧版 `SulfurModConfig.dll` 和 `SulfurDamageNumbers.dll`，移出插件目录后重启。
 
 **覆盖 DLL 时提示文件正在使用**  
 保存并退出游戏，确认 SULFUR 已完全关闭，再执行覆盖。

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
+    <Version>1.2.0</Version>
+    <DebugType>embedded</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <SulfurGameDir Condition="'$(SulfurGameDir)' == ''">$(MSBuildProjectDirectory)/..</SulfurGameDir>
@@ -14,8 +17,6 @@
     <EmbeddedResource Include="images/TransitionMarkers/testing.png" LogicalName="BetterSulfur.TransitionMarkers.png" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../SulfurModConfig/SulfurModConfig.csproj" Private="false" />
-    <ProjectReference Include="../SulfurDamageNumbers/SulfurDamageNumbers.csproj" Private="false" />
     <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)/BepInEx.dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)/0Harmony.dll" Private="false" />
     <Reference Include="PerfectRandom.Sulfur.Core" HintPath="$(SulfurManagedDir)/PerfectRandom.Sulfur.Core.dll" Private="false" />
