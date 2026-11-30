@@ -1,3 +1,30 @@
+/*
+ * ============================================================================
+ * 【模块导读】独立插件：Mod 配置总台渲染与即时保存引擎（SulfurModConfig v1.2.1）
+ * ============================================================================
+ * 负责功能：
+ *   本插件把「Mod 配置」无缝融入游戏原版的「选项（OptionsScreen）」菜单里（标题画面与局内暂停均可用），
+ *   让 BetterSulfur、SulfurDamageNumbers 以及未来任何第三方 Mod 共享同一个原版画风的配置页面：
+ *   1. 在原版选项左侧分类栏末尾追加一个虚拟分类 `ModCategory (1000)`，显示为「Mod 配置 / Mod Config」。
+ *   2. 切进「Mod 配置」时，临时用 ScriptableObject 拼出各 Mod 的分组标题（金色加粗）、开关、滑块、
+ *      多选项和热键按钮行，交由原版 OptionsScreen 按原版样式排版，排完后立即撤回临时注册项不污染原版设置字典。
+ *   3. 实现「修改即生效并自动写盘」（v0.11 移除了底部保存按钮）：任意改动先关自动保存、写入新值、
+ *      触发对应 Mod 的 ReloadOptions() 回调、再手动 Save()；任一步报错则立刻回滚到旧值并提示“（保存失败）”。
+ *   （本类声明为 `partial class Plugin`，热键录制相关代码拆分在同目录的 BindingCapture.cs 中。）
+ *
+ * 切入的游戏原版点位：
+ *   - OptionsScreen.SetupMenu（Postfix）：在左侧分类栏追加「Mod 配置」按钮
+ *   - OptionsScreenCategory.UpdateLabel（Prefix）：为自定义分类 1000 填入中/英文标题并拦截原版查表
+ *   - OptionsScreen.SetCategory（Prefix + Postfix + Finalizer）：进页时临时注入行 -> 绑定热键点击 -> 撤除临时字典项
+ *   - OptionsScreenOption.SetSetting（Postfix）：隐藏热键按钮行右侧多余的滑块数字文本
+ *   - OptionsScreenOption.OnPointerEnter / OnPointerExit（Prefix）：为 Mod 行直接切换悬停高亮，避免原版逻辑越界
+ *   - OptionsScreenOption.SaveData（Prefix）：接管 Mod 行的保存流程，改为直接写对应 Mod 的 BepInEx Config 或存档会话
+ *   - OptionsScreen.Hide / OnDestroy（Postfix）：关闭或销毁选项页时彻底清理临时 ScriptableObject，防内存泄漏
+ *
+ * 【常见可调参数】
+ *   - 分组标题金色色号（Page.AddRows 第 392 行）：`#F9CF61`（富文本颜色标签）。
+ * ============================================================================
+ */
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +46,9 @@ namespace SulfurModConfig;
 [BepInProcess("Sulfur.exe")]
 public sealed partial class Plugin : BaseUnityPlugin
 {
+    // 借用一个远超原版枚举范围的整数（1000）作为我们专属的「Mod 配置」分类 ID，不会与游戏原版分类冲突。
     private const PlayerSetting.SettingCategory ModCategory = (PlayerSetting.SettingCategory)1000;
+    // 分别追踪每个选项屏幕的临时页面对象，以及每一行临时 PlayerSetting 对应的可编辑包装器。
     private static readonly ConditionalWeakTable<OptionsScreen, Page> Pages = new();
     private static readonly ConditionalWeakTable<PlayerSetting, Setting> EditableRows = new();
     private static ManualLogSource log = null!;
@@ -50,6 +79,8 @@ public sealed partial class Plugin : BaseUnityPlugin
         harmony?.UnpatchSelf();
     }
 
+    // Harmony 后置补丁：原版 OptionsScreen.SetupMenu() 生成完画质/音频/控制等左侧分类按钮后，
+    // 克隆一个原版分类按钮挂在最底下，把它的分类值设为 ModCategory (1000)。
     [HarmonyPatch(typeof(OptionsScreen), "SetupMenu")]
     private static class AppendCategory
     {
@@ -68,6 +99,8 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // Harmony 前置拦截补丁：原版 UpdateLabel 会按枚举名去 I2.Loc 本地化表里找标题，我们的 1000 在表里不存在；
+    // 所以遇到 ModCategory 直接填入“Mod 配置 / Mod Config”并返回 false 拦掉原版查表。
     [HarmonyPatch(typeof(OptionsScreenCategory), "UpdateLabel")]
     private static class CategoryLabel
     {
@@ -83,6 +116,12 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // Harmony 三段式补丁（Prefix + Postfix + Finalizer）包裹 OptionsScreen.SetCategory（玩家切换左侧选项分类时）：
+    //   1. Prefix：先清理上一次生成的旧 Mod 行；如果切进的是「Mod 配置」，临时把所有已注册 Mod 的配置项做成
+    //      PlayerSetting 塞进原版全局设置字典 playerSettings，让紧接着运行的原版 SetCategory 自动生成整页 UI！
+    //   2. Postfix：原版 UI 行建好后，把“热键按钮行”的点击事件挂接到 BindingCapture 录制器。
+    //   3. Finalizer：无论原版 SetCategory 成功还是抛异常，立刻把临时 PlayerSetting 从原版全局字典里移除，
+    //      保证游戏原版设置系统永远不会被我们的临时行污染！
     [HarmonyPatch(typeof(OptionsScreen), nameof(OptionsScreen.SetCategory))]
     private static class BuildPage
     {
@@ -95,6 +134,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             page?.RemoveRows();
 
             var isModPage = category.category == ModCategory;
+            // 进出 Mod 配置页时同步左侧选中索引并清空右侧当前高亮项，防止键盘/手柄导航指向已销毁的旧行
             if (isModPage || (___menuSelectedIndex >= 0 && ___menuSelectedIndex < ___categoryObjects.Count
                 && ___categoryObjects[___menuSelectedIndex].category == ModCategory))
             {
@@ -129,6 +169,8 @@ public sealed partial class Plugin : BaseUnityPlugin
         private static void Finalizer(Page? __state) => __state?.RemoveTemporarySettings();
     }
 
+    // Harmony 后置补丁：原版 Button 类型选项行有时仍显示着滑块数值文本（sliderValueText），
+    // 我们把热键按钮行的这个多余文本框关掉，让界面干净整齐。
     [HarmonyPatch(typeof(OptionsScreenOption), nameof(OptionsScreenOption.SetSetting))]
     private static class FormatBindingButton
     {
@@ -142,6 +184,8 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // Harmony 前置拦截补丁：接管 Mod 配置行的鼠标移入/移出高亮。
+    // 原版悬停逻辑可能会顺带访问原版设置说明或索引，拦截后直接调 SetHovered 既安全又顺滑。
     [HarmonyPatch]
     private static class HoverModRow
     {
@@ -163,6 +207,9 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // Harmony 前置拦截补丁：拦截原版 OptionsScreenOption.SaveData（每次勾选复选框、拖动滑块、切换多选项都会触发）。
+    // 原版 SaveData 会把数据写进游戏的 PlayerPrefs；遇到 Mod 配置行时我们接管它，改为直接写入对应 Mod 的
+    // BepInEx ConfigFile（或动态存档会话回调）并立刻落盘，然后返回 false 跳过原版 PlayerPrefs 写入！
     [HarmonyPatch(typeof(OptionsScreenOption), "SaveData")]
     private static class SaveSetting
     {
@@ -188,6 +235,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             ___setting.currentValue = setting.Value;
             if (___setting.settingType == PlayerSetting.SettingType.Bool)
             {
+                // 如果保存失败触发了回滚，静默把勾选框拨回旧状态，避免死循环再次触发 onValueChanged
                 ___checkboxToggle.SetIsOnWithoutNotify(setting.Value > 0.5f);
             }
             ___setting.onValueChanged?.Invoke(setting.Value);
@@ -199,6 +247,7 @@ public sealed partial class Plugin : BaseUnityPlugin
     private static string SaveLabel(string label, bool saved) =>
         saved ? label : label + Text(" (save failed)", "（保存失败）");
 
+    // Harmony 后置补丁：当选项菜单隐藏或销毁时，清理本页创建的所有临时 ScriptableObject 与录制态。
     [HarmonyPatch]
     private static class ClosePage
     {
@@ -218,10 +267,11 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // 单个可编辑配置行的运行时控制器：负责数值步进吸附、自动保存与异常回滚。
     private sealed class Setting
     {
         private readonly ModConfigMenu.Registration mod;
-        private readonly Action<int>? applyToSession;
+        private readonly Action<int>? applyToSession; // 非空时表示这是“局内动态存档选项”（如难度修改），而非 BepInEx 配置文件项
         internal ModConfigOption Option { get; }
         internal float Value { get; private set; }
 
@@ -233,18 +283,21 @@ public sealed partial class Plugin : BaseUnityPlugin
             Value = session.HasValue ? option.ChoiceIndex(session.Value.Value) : option.Read();
         }
 
+        // 把滑块的连续浮点值吸附到 Option.Step 的离散步长上（例如 0.05 秒一档）。
         internal float Snap(float value)
         {
             var snapped = Option.Minimum + Mathf.Round((value - Option.Minimum) / Option.Step) * Option.Step;
             return value >= Option.Maximum ? Option.Maximum : Mathf.Clamp(snapped, Option.Minimum, Option.Maximum);
         }
 
+        // 将用户的新操作应用到配置文件或当前存档会话；返回 true 表示保存成功，false 表示失败并已回滚。
         internal bool Apply(float value)
         {
             if (!mod.IsRegistered)
             {
                 return false;
             }
+            // 分支 1：普通 BepInEx 持久化配置项
             if (applyToSession == null)
             {
                 Value = Option.Read();
@@ -255,6 +308,7 @@ public sealed partial class Plugin : BaseUnityPlugin
                 Value = Option.Read();
                 return true;
             }
+            // 分支 2：局内动态会话项（例如「当前存档 -> 难度」）
             if (value == Value)
             {
                 return true;
@@ -272,6 +326,8 @@ public sealed partial class Plugin : BaseUnityPlugin
             }
         }
 
+        // 事务化写配置：先关 BepInEx 自动写盘 -> 设新值 -> 通知对应 Mod 热更新 -> 手动写盘；
+        // 只要中间任何一步（包括 Mod 的 ReloadOptions 或磁盘写入）抛异常，就把值回滚到 previous 并再次通知 Mod 还原。
         private bool SaveConfig(float value)
         {
             var entry = Option.Entry!;
@@ -307,26 +363,30 @@ public sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    // 代表某个 OptionsScreen 中当前打开的「Mod 配置」页面，负责管理临时生成的 PlayerSetting 行及其完整生命周期。
     private sealed class Page
     {
         private readonly List<PlayerSetting> rows = new();
         private readonly List<(int Index, PlayerSetting Row, Setting Setting)> bindingRows = new();
         private Dictionary<string, PlayerSetting>? gameSettings;
 
+        // 遍历所有已注册的 Mod 分组，按原版 PlayerSetting 格式动态生成分组标题行和各类控件行。
         internal void AddRows(Dictionary<string, PlayerSetting> settings, bool inGame)
         {
-            // The original menu looks up a row by name during construction.
+            // 原版 OptionsScreen.SetCategory 在建表时会按名称从全局 playerSettings 字典里查找每一行
             gameSettings = settings;
             foreach (var mod in ModConfigMenu.RegisteredMods)
             {
                 var hasHeader = false;
                 foreach (var option in mod.Options)
                 {
+                    // 仅局内可用的动态会话项（如当前存档难度）在标题画面返回 null，自动跳过不显示
                     var session = inGame ? option.OpenSession?.Invoke() : null;
                     if (option.Entry == null && !session.HasValue)
                     {
                         continue;
                     }
+                    // 该分组至少有 1 个可见项时，先插入一行金色加粗的分组标题
                     if (!hasHeader)
                     {
                         AddRow(PlayerSetting.SettingType.Info, "<color=#F9CF61><b>" + mod.Title.InLanguage(Chinese) + "</b></color>");
@@ -341,6 +401,7 @@ public sealed partial class Plugin : BaseUnityPlugin
                     row.currentValue = setting.Value;
                     if (isBinding)
                     {
+                        // 热键按钮行稍后在 Postfix 里单独绑定点击录制事件
                         bindingRows.Add((rows.Count - 1, row, setting));
                         continue;
                     }
@@ -375,12 +436,13 @@ public sealed partial class Plugin : BaseUnityPlugin
             row.settingType = type;
             row.showInsideSession = true;
             row.prettyLabel = label;
-            row.orderPriority = rows.Count;
+            row.orderPriority = rows.Count; // 按注册先后顺序严格排列
             rows.Add(row);
             gameSettings!.Add(row.name, row);
             return row;
         }
 
+        // 把刚才借壳塞进原版全局字典里的临时 PlayerSetting 全部撤回，恢复原版字典的干净状态。
         internal void RemoveTemporarySettings()
         {
             if (gameSettings == null)
@@ -398,6 +460,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             gameSettings = null;
         }
 
+        // 彻底销毁本页动态创建的所有 ScriptableObject，防止反复切换菜单导致 Unity 托管/原生对象堆积。
         internal void RemoveRows()
         {
             if (capture?.Page == this)
@@ -421,6 +484,7 @@ public sealed partial class Plugin : BaseUnityPlugin
             bindingRows.Clear();
         }
 
+        // 把每一条热键按钮的点击事件连接到 BindingCapture 录制弹窗。
         internal void AttachBindingRows(OptionsScreen screen, GameObject overlay, List<OptionsScreenOption> options)
         {
             foreach (var (index, row, setting) in bindingRows)
