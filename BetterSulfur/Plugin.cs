@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 
 namespace BetterSulfur;
 
-[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.10")]
+[BepInPlugin(Guid, "Better SULFUR Experience", "1.1.11")]
 [BepInProcess("Sulfur.exe")]
 [BepInDependency(ModConfigMenu.PluginGuid, "1.2.1")]
 [BepInDependency(SulfurDamageNumbers.Plugin.PluginGuid, "1.2.0")]
@@ -41,6 +41,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal ConfigEntry<bool> PickUpOwnDrops = null!;
     internal ConfigEntry<bool> SellExpansion = null!;
     internal ConfigEntry<bool> AutoQuestItems = null!;
+    internal ConfigEntry<bool> HoldToBuyAmmo = null!;
     internal ConfigEntry<Key> PickupKey = null!;
     private ConfigEntry<MouseShortcut> destroyShortcut = null!;
     private ConfigEntry<bool> transitionMarkersEnabled = null!;
@@ -72,6 +73,7 @@ public sealed class Plugin : BaseUnityPlugin
         PickUpOwnDrops = Config.Bind("Auto Pickup", "Pick Up Own Drops", false);
         SellExpansion = Enabled("Stash Expansion");
         AutoQuestItems = Enabled("Auto Quest Items");
+        HoldToBuyAmmo = Enabled("Bulk Ammo Hold");
         PickupKey = Config.Bind("Auto Pickup", "Toggle Key", Key.J);
         transitionMarkersEnabled = Enabled("Transition Markers");
         transitionMarkerKey = Config.Bind("Transition Markers", "Show Key", Key.P);
@@ -102,6 +104,8 @@ public sealed class Plugin : BaseUnityPlugin
         AddGroup("transitions", L("Transition Markers", "关卡转移点高亮"),
             Toggle(transitionMarkersEnabled, "Show transition markers", "启用转移点标记"),
             ModConfigOption.KeyboardBinding(transitionMarkerKey, L("Show Markers Key", "显示标记按键")));
+        AddGroup("bulk-ammo", L("Bulk Ammo Hold", "弹药箱连购"),
+            Toggle(HoldToBuyAmmo, "Hold left click to buy ammo", "长按左键连续购买子弹"));
 
         harmony = new Harmony(Guid);
         try

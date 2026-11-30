@@ -1,4 +1,4 @@
-# 更好的火湖体验 v0.18
+# 更好的火湖体验 v0.19
 
 适用于本机安装的 Windows 版 SULFUR 和 BepInEx 5。首次安装需要三个插件。已有 v0.13 的本机安装可以单独更新 `BetterSulfur.dll`。伤害数字沿用原插件的配置文件和当前字号。
 
@@ -17,6 +17,7 @@
 - 潜入水下时，屏幕底部中央显示氧气槽，槽的正上方显示剩余秒数，精确到一位小数。蓝色填充从右向左缩短并逐渐转红，耗尽后显示 `0.0` 和居中的红色感叹号。浮出水面后氧气槽消失。
 - 在教堂或有可用玩家容器的探索地图按 `Tab`，可用标签访问当前地图的已解锁容器。点击背包与右侧面板之间的容器图标，可远程拖拽或右键存取物品。顶部占位图标用于返回原版任务，鼠标悬停可查看标签名称，标签过多时可滚动。共用库存的实体容器共用一个标签。切换标签或关闭背包时会保存容器和背包。同一地图内重开背包会恢复上次选中的标签，换图或返回教堂后从任务页开始。没有可用容器的探索地图和 NPC 商店等服务沿用原版界面。
 - 探索时按 `P`，用金色标记子关卡的黄色出口和跨关卡传送点，用蓝色标记可交互的区域门。标记可以隔墙看到，视野外的目标会在屏幕边缘指示方向。发生重叠时优先显示出口，同类目标优先显示较近的一处。标记约 4 秒后消失，再按一次可以刷新。可在「Mod 配置 → 关卡转移点高亮」改键或关闭。
+- 在大号弹药箱界面按住鼠标左键可连续购买对应弹药（含底部全部购买按钮）：按下瞬间购买 1 次，长按按 5 档平滑加速至最高每秒 10 次，松手、移出按钮、余额或可购状态不足及退出界面时立即停止。可在「Mod 配置 → 弹药箱连购」关闭。
 
 ## 构建
 
@@ -30,4 +31,4 @@ dotnet build .\BetterSulfur -c Release
 dotnet build .\BetterSulfur -c Release "-p:SulfurGameDir=X:\SteamLibrary\steamapps\common\SULFUR"
 ```
 
-这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。配置自动保存需要 BetterSulfur `1.1.10` 和 SulfurModConfig `1.2.1`。验证情况见[开发清单](BACKLOG.md)和 [v0.18 开发记录](V0.18-RECORD.md)。
+这会同时构建 BetterSulfur、SulfurDamageNumbers 和 SulfurModConfig。容器、任务页和转移点图标都嵌入 `BetterSulfur.dll`。转移点暂用项目内的 `testing.png`。可替换 [转移点图标](images/TransitionMarkers/testing.png) 后重新构建。配置自动保存需要 BetterSulfur `1.1.11`（自 `1.1.10` 起支持）和 SulfurModConfig `1.2.1`。验证情况见[开发清单](BACKLOG.md)和 [v0.18 开发记录](V0.18-RECORD.md)。
